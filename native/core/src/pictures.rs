@@ -1,0 +1,177 @@
+//! Reading, shrinking and saving pictures, in the steps `sharp` 0.34 takes with its defaults, so
+//! thumbnails match those Muse 1.6.0 makes.
+
+use std::path::Path;
+
+use anyhow::Result;
+
+pub use crate::vips::Source;
+use crate::vips::{B_W, CMYK, GREY16, Image, Kind, LABS, Reload, SRGB, UCHAR, USHORT};
+
+/// Longest side of a grid thumbnail.
+pub const THUMBNAIL_SIZE: i32 = 400;
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Fit {
+    /// As large as fits in the box.
+    Inside,
+    /// Fills the box, cropping what sticks out.
+    Cover,
+    /// Stretched to the box.
+    Fill,
+}
+
+#[derive(Clone, Copy)]
+pub struct Resize {
+    pub width: i32,
+    pub height: i32,
+    pub fit: Fit,
+    /// Leaves pictures already smaller than the box alone.
+    pub only_shrink: bool,
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct Steps {
+    pub resize: Option<Resize>,
+    pub on_white: bool,
+    pub grey: bool,
+}
+
+pub struct Pixels {
+    pub width: usize,
+    pub height: usize,
+    pub channels: usize,
+    pub data: Vec<u8>,
+}
+
+/// The size in the file, before any rotation it asks for.
+pub fn dimensions(source: Source) -> Result<(i32, i32)> {
+    let (image, _) = Image::open(source)?;
+    Ok((image.width(), image.height()))
+}
+
+pub fn save_thumbnail(source: Source, to: &Path) -> Result<()> {
+    let resize = Resize {
+        width: THUMBNAIL_SIZE,
+        height: THUMBNAIL_SIZE,
+        fit: Fit::Inside,
+        only_shrink: true,
+    };
+    process(
+        source,
+        Steps {
+            resize: Some(resize),
+            ..Default::default()
+        },
+    )?
+    .save_webp(to, 80)
+}
+
+pub fn png(source: Source, steps: Steps) -> Result<Vec<u8>> {
+    process(source, steps)?.png()
+}
+
+pub fn pixels(source: Source, steps: Steps) -> Result<Pixels> {
+    let mut image = process(source, steps)?;
+    if steps.grey {
+        image = image.first_band()?;
+    }
+    if image.format() != UCHAR {
+        image = image.cast(UCHAR)?;
+    }
+    Ok(Pixels {
+        width: image.width() as usize,
+        height: image.height() as usize,
+        channels: image.bands() as usize,
+        data: image.pixels()?,
+    })
+}
+
+/// How many times smaller each side has to become.
+fn shrink(width: i32, height: i32, to: Resize) -> (f64, f64) {
+    let (width, height) = (f64::from(width), f64::from(height));
+    let (mut h, mut v) = (width / f64::from(to.width), height / f64::from(to.height));
+    match to.fit {
+        Fit::Inside => (h, v) = (h.max(v), h.max(v)),
+        Fit::Cover => (h, v) = (h.min(v), h.min(v)),
+        Fit::Fill => {}
+    }
+    if to.only_shrink {
+        (h, v) = (h.max(1.0), v.max(1.0));
+    }
+    (h.min(width), v.min(height))
+}
+
+/// Whether to have the decoder do some of the shrinking.
+fn reload(kind: Kind, shrink: f64) -> Option<Reload> {
+    match kind {
+        Kind::Jpeg => {
+            let mut by = [8, 4, 2]
+                .into_iter()
+                .find(|by| shrink >= f64::from(*by))
+                .unwrap_or(1);
+            // libjpeg rounds sizes badly when it does the whole job.
+            if by > 1 && shrink as i32 == by {
+                by /= 2;
+            }
+            (by > 1).then_some(Reload::JpegShrink(by))
+        }
+        Kind::Webp if shrink > 1.0 => Some(Reload::Scale(1.0 / shrink)),
+        Kind::Svg if shrink != 1.0 => Some(Reload::Scale(1.0 / shrink)),
+        _ => None,
+    }
+}
+
+fn process(source: Source, steps: Steps) -> Result<Image> {
+    let (mut image, kind) = Image::open(source)?;
+    let (mut h, mut v) = (1.0, 1.0);
+    if let Some(to) = steps.resize {
+        (h, v) = shrink(image.width(), image.height(), to);
+        if let Some(how) = reload(kind, h.min(v)) {
+            image = Image::reopen(source, kind, how)?;
+        }
+        (h, v) = shrink(image.width(), image.height(), to);
+    }
+
+    if image.has_profile() && !matches!(image.interpretation(), LABS | GREY16) {
+        // A broken profile is ignored, as if there were none.
+        if let Ok(converted) = image.icc_embedded() {
+            image = converted;
+        }
+    } else if image.interpretation() == CMYK {
+        image = image.icc_from_cmyk()?;
+    }
+    if steps.on_white && image.has_alpha() {
+        image = image.flatten_on_white()?;
+    }
+    if steps.grey {
+        image = image.colourspace(B_W)?;
+    }
+
+    if h != 1.0 || v != 1.0 {
+        let format = image.format();
+        let alpha = image.has_alpha();
+        if alpha {
+            image = image.premultiply()?.cast(format)?;
+        }
+        image = image.resize(1.0 / h, 1.0 / v)?;
+        if let Some(to) = steps.resize.filter(|to| to.fit == Fit::Cover) {
+            let (width, height) = (image.width(), image.height());
+            let (w, h) = (to.width.min(width), to.height.min(height));
+            if (w, h) != (width, height) {
+                image = image.crop((width - w + 1) / 2, (height - h + 1) / 2, w, h)?;
+            }
+        }
+        if alpha {
+            image = image.unpremultiply()?.cast(format)?;
+        }
+    }
+
+    if image.is_16_bit() {
+        image = image.cast(USHORT)?;
+    }
+    if image.interpretation() != SRGB {
+        image = image.colourspace(SRGB)?;
+    }
+    Ok(image)
+}
