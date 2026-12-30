@@ -1,0 +1,157 @@
+// Does a list of things to a library through 1.6.0's own code; see `core/examples/library.rs`.
+//   library.cjs run < operations.json     (the library is in MUSE_USER_DATA_DIR)
+//   library.cjs dump                      everything in the library
+// Both write to MUSE_OUT.
+//   library.cjs fill                      a new library with a bit of everything in it
+//   library.cjs make <schema.cjs>         a small library with an earlier version's tables
+import fs from 'node:fs';
+import path from 'node:path';
+import Database from 'better-sqlite3';
+import * as sqliteVec from 'sqlite-vec';
+import { initDatabase } from '../../../src/main/database/connection';
+import { loadSimilarityPrefs, saveSimilarityPrefs } from '../../../src/main/database/similarity-prefs';
+import { extractAndStoreColors } from '../../../src/main/color-extractor';
+import { registerIpcHandlers } from '../../../src/main/ipc-handlers';
+import { getPreferences, setPreferences } from '../../../src/main/preferences';
+import { claimDeviceIdentity, markImageChanged } from '../../../src/main/sync/schema';
+
+type Handler = (event: unknown, ...args: never[]) => unknown;
+
+function handlers(db: Database.Database): Map<string, Handler> {
+  const all = new Map<string, Handler>();
+  registerIpcHandlers(db, { handle: (name: string, handler: Handler) => all.set(name, handler) } as never);
+  const add = (name: string, does: (...args: never[]) => unknown) => all.set(name, (_, ...args) => does(...args));
+  // Only the colours: nothing uses the rows' own ids.
+  const colors = all.get('colors:getForImage')!;
+  add('colors:getForImage', (id) => (colors(null, id) as { hex_color: string; percentage: number }[]).map(({ hex_color, percentage }) => ({ hex_color, percentage })));
+  add('similarity:load', () => loadSimilarityPrefs(db));
+  add('similarity:save', (patch) => saveSimilarityPrefs(db, patch));
+  add('preferences:get', () => getPreferences());
+  add('preferences:set', (patch) => setPreferences(patch));
+  add('test:colors', async (id: string, file: string) => {
+    await extractAndStoreColors(db, id, file);
+    return all.get('colors:getForImage')!(null, id as never);
+  });
+  add('test:withoutPalettes', () =>
+    (db.prepare(`SELECT i.id FROM images i LEFT JOIN image_colors c ON c.image_id = i.id
+      WHERE i.is_trashed = 0 AND i.thumbnail_path IS NOT NULL AND length(trim(i.thumbnail_path)) > 0 AND c.image_id IS NULL
+      GROUP BY i.id`).all() as { id: string }[]).map((r) => r.id));
+  add('test:claimDevice', (machine: string) => claimDeviceIdentity(db, machine));
+  add('test:markChanged', (id: string) => markImageChanged(db, id));
+  return all;
+}
+
+function fill(value: unknown, results: unknown[]): unknown {
+  if (typeof value === 'string' && value.startsWith('$')) {
+    const [n, key] = value.slice(1).split('.');
+    const result = results[Number(n)] as Record<string, unknown>;
+    return key ? result[key] : result;
+  }
+  if (Array.isArray(value)) return value.map((v) => fill(v, results));
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, fill(v, results)]));
+  return value;
+}
+
+/** Tables sqlite-vec and FTS5 keep for themselves aren't read; what's in them is. */
+function dump(db: Database.Database): unknown {
+  const schema = db.prepare("SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name").all() as { type: string; name: string; sql: string }[];
+  const inner = /^(image_embeddings|images_fts)_/;
+  const rows: Record<string, unknown> = {};
+  for (const { type, name } of schema) {
+    if (type !== 'table' || inner.test(name) || name === 'images_fts') continue;
+    const order = name === 'image_embeddings' ? 'image_id' : name === 'settings' ? 'key' : 'rowid';
+    rows[name] = db.prepare(`SELECT * FROM ${name} ORDER BY ${order}`).all();
+  }
+  const columns = (db.prepare('PRAGMA table_info(images)').all() as { name: string }[]).map((c) => c.name);
+  const check = db.pragma('integrity_check', { simple: true });
+  return { schema: schema.map((s) => ({ ...s, sql: s.sql?.replace(/\s+/g, ' ') })), columns, check, rows };
+}
+
+/** The same each time. Many pictures share an import time, as a big drop's do. */
+function fillLibrary(db: Database.Database): void {
+  const dir = path.join(process.env.MUSE_USER_DATA_DIR!, 'library');
+  let seed = 7;
+  const random = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  const pick = <T,>(from: T[]) => from[Math.floor(random() * from.length)];
+  const words = ['poster', 'Poster', 'type', 'colour', 'grid', 'neon', 'über', 'Zine', 'brutalism', '東京', 'layout', '3d', 'café', 'map', 'ui'];
+  const boards = ['Posters', 'Type', 'Site ideas', 'ideas', 'Empty', 'Deep', 'Deeper'];
+  db.transaction(() => {
+    boards.forEach((name, i) => db.prepare('INSERT INTO folders (id, name, parent_id, sort_order, color, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(`b${i}`, name, i > 4 ? `b${i - 1 === 4 ? 0 : i - 1}` : null, i > 4 ? 0 : Math.floor(i / 2), i % 3 ? null : '#336699', `2026-0${i + 1}-01 09:00:00`));
+    words.forEach((name, i) => db.prepare('INSERT INTO tags (id, name, color) VALUES (?, ?, ?)').run(`t${i}`, name, i % 4 ? null : '#ff0066'));
+    for (let i = 0; i < 400; i++) {
+      const id = `p${(i * 37) % 400}`;
+      const type = pick(['png', 'jpg', 'gif', 'mp4', 'webp', 'svg']);
+      const trashed = random() < 0.1 ? 1 : 0;
+      const when = `2026-08-${10 + Math.floor(i / 60)} 12:00:0${Math.floor(random() * 2)}`;
+      db.prepare(`INSERT INTO images (id, filename, original_path, thumbnail_path, title, notes, alt_text, source_url, rating, width, height, file_size, file_type, hash, is_trashed, trashed_at, folder_id, created_at, updated_at, imported_at, file_created_at, duration_ms, captions_version, phash, indexed_chromatic, indexed_hue_bucket, indexed_hue_strength)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+        id, `${id}.${type}`, path.join(dir, 'originals', `${id}.${type}`), random() < 0.05 ? null : `/thumbnails/${id}.webp`, random() < 0.1 ? '' : `Picture ${pick(words)}`,
+        random() < 0.5 ? '' : `Notes on ${pick(words)}`, random() < 0.1 ? '' : `A ${pick(words)}`, '', Math.floor(random() * 6), 100 + i, 300 + (i % 2), i * 1000, type, `hash${i}`,
+        trashed, trashed ? when : null, random() < 0.4 ? pick(['b0', 'b1', 'b2', 'b3', 'b5', 'b6']) : null, when, when, when, random() < 0.5 ? null : '2025-01-02T03:04:05.678Z',
+        type === 'mp4' ? 1234 + i : null, 1 + (i % 2), i % 3 ? Buffer.from([i & 255, 1, 2, 3, 4, 5, 6, 255]) : null, i % 2, i % 12, random());
+      for (const t of new Set([pick(words), pick(words), pick(words)].slice(0, Math.floor(random() * 4)))) {
+        const tag = words.indexOf(t);
+        if (tag !== 12) db.prepare('INSERT INTO image_tags (image_id, tag_id, is_auto, confidence) VALUES (?, ?, ?, ?)').run(id, `t${tag}`, i % 2, i % 2 ? random() : null);
+      }
+      if (random() < 0.9) for (let c = 0; c < 5; c++) db.prepare('INSERT INTO image_colors (id, image_id, hex_color, percentage, sort_order) VALUES (?, ?, ?, ?, ?)').run(`${id}-${c}`, id, `#${Math.floor(random() * 0xffffff).toString(16).padStart(6, '0')}`, random(), c === 4 ? 0 : c);
+      if (random() < 0.8) db.prepare('INSERT INTO image_embeddings (image_id, embedding) VALUES (?, ?)').run(id, JSON.stringify(Array.from({ length: 768 }, () => random() - 0.5)));
+    }
+  })();
+}
+
+function make(schema: string): void {
+  const dir = path.join(process.env.MUSE_USER_DATA_DIR!, 'library');
+  fs.mkdirSync(dir, { recursive: true });
+  const db = new Database(path.join(dir, 'library.db'));
+  sqliteVec.load(db);
+  (require(schema) as { runMigrations: (db: Database.Database) => void }).runMigrations(db);
+  db.exec(`
+    INSERT INTO folders (id, name, sort_order) VALUES ('f1', 'Posters', 0), ('f2', 'Type', 1);
+    UPDATE folders SET parent_id = 'f1' WHERE id = 'f2';
+    INSERT INTO tags (id, name) VALUES ('t1', 'poster'), ('t2', 'Poster');
+    INSERT INTO images (id, filename, original_path, title, folder_id, imported_at) VALUES
+      ('a', 'a.png', '/x/a.png', 'A', 'f1', '2026-05-02 10:00:00'), ('b', 'b.png', '/x/b.png', 'B', NULL, '2026-05-01 10:00:00');
+    INSERT INTO image_tags (image_id, tag_id) VALUES ('a', 't1'), ('b', 't2'), ('b', 't1');
+    INSERT INTO image_colors (id, image_id, hex_color, percentage) VALUES ('c1', 'a', '#ff0000', 1);`);
+  const vectors = db.prepare("SELECT sql FROM sqlite_master WHERE name = 'image_embeddings'").get() as { sql: string } | undefined;
+  const length = Number(vectors?.sql.match(/float\[(\d+)\]/)?.[1] ?? 0);
+  if (length) for (const id of ['a', 'gone']) db.prepare('INSERT INTO image_embeddings (image_id, embedding) VALUES (?, ?)').run(id, JSON.stringify(Array.from({ length }, (_, i) => Math.sin(i))));
+  db.close();
+}
+
+console.log = () => {};
+if (process.argv[2] === 'make') {
+  make(process.argv[3]);
+  process.exit(0);
+}
+async function main(): Promise<void> {
+  const db = initDatabase();
+  if (process.argv[2] === 'fill') fillLibrary(db);
+  else if (process.argv[2] === 'dump') {
+    fs.writeFileSync(process.env.MUSE_OUT!, JSON.stringify(dump(db)));
+  } else {
+    const all = handlers(db);
+    const results: unknown[] = [];
+    for (const operation of JSON.parse(fs.readFileSync(0, 'utf-8')) as unknown[][]) {
+      const [name, ...args] = operation.map((v) => fill(v, results));
+      let result: unknown;
+      try {
+        const handler = all.get(name as string);
+        if (!handler) throw new Error('1.6.0 has no such thing');
+        result = (await handler(null, ...(args as never[]))) ?? null;
+      } catch (err) {
+        result = { threw: `${name}: ${(err as Error).message}` };
+      }
+      results.push(JSON.parse(JSON.stringify(result)));
+    }
+    fs.writeFileSync(process.env.MUSE_OUT!, JSON.stringify(results));
+  }
+  db.close();
+  process.exit(0);
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

@@ -1,12 +1,13 @@
 # Parity checklist: Muse 1.6.0 to the Rust app
 
 Everything Muse 1.6.0 does, from its source. An item is ticked only when the Rust app does it on a
-Mac and the check named at the end of the line has passed. The Windows equivalents come afterwards.
+Mac and the check named at the end of the line has passed. `[~]` means the core does it and that check
+passed, but the app's window doesn't use it yet. The Windows equivalents come afterwards.
 
 **Checks**
 
 - **T**: automated test.
-- **C**: old and new code run on the same copy of a library, results compared.
+- **C**: old and new code run on the same copy of a library, results compared (`parity/*.mjs`).
 - **S**: screenshot beside 1.6.0 at the same window size and content.
 - **H**: done by hand in the running app.
 
@@ -30,16 +31,16 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 
 ## 2. Library and database (`main/database/`)
 
-- [ ] **DB-01** Opens a 1.6.0 library in place: WAL, foreign keys, 5 s busy timeout, sqlite-vec. A library 2.0 has written opens in 1.6.0. T C
-- [ ] **DB-02** A new library has the same tables, indexes, triggers and virtual tables as one made by 1.6.0, unused ones included (`smart_folders`, `ai_queue`, `images_fts`). C
-- [ ] **DB-03** Libraries from older versions get the same added columns, embedding-table size check and orphaned-embedding sweep. T
-- [ ] **DB-04** `getFolders`, `createFolder`, `updateFolder`, `deleteFolder`: order, defaults, and what happens to a deleted board's images and sub-boards. C
-- [ ] **DB-05** `queryImages`: All, Untagged, board, tag and Trash filters, order, limit and offset (limit ≤ 0 means all), totals. C
-- [ ] **DB-06** `getImage`, `updateImage`, `trashImage`, `restoreImage`, `restoreAllTrashed`, `deleteImage`, `emptyTrash`, `getImageCounts`. Deleting removes the embedding too and leaves the files. C
-- [ ] **DB-07** `getTags`, `createTag`, `deleteTag`, `addTagToImage`, `removeTagFromImage`, `getTagsForImage`: counts, order, case handling. C
-- [ ] **DB-08** `getColorsForImage` in stored order. C
-- [ ] **DB-09** `getSimilarityPrefs`, `setSimilarityPrefs`: tiers, limits 4–48, default 14, older saved formats, partial saves. T
-- [ ] **DB-10** `getPreferences`, `setPreferences`: `preferences.json` with the same defaults, repair of bad values, and write-then-rename. T
+- [~] **DB-01** Opens a 1.6.0 library in place: WAL, foreign keys, 5 s busy timeout, sqlite-vec. A library 2.0 has written opens in 1.6.0. T C
+- [~] **DB-02** A new library has the same tables, indexes, triggers and virtual tables as one made by 1.6.0, unused ones included (`smart_folders`, `ai_queue`, `images_fts`). C
+- [~] **DB-03** Libraries from older versions get the same added columns, embedding-table size check and orphaned-embedding sweep. T
+- [~] **DB-04** `getFolders`, `createFolder`, `updateFolder`, `deleteFolder`: order, defaults, and what happens to a deleted board's images and sub-boards. C
+- [~] **DB-05** `queryImages`: All, Untagged, board, tag and Trash filters, order, limit and offset (limit ≤ 0 means all), totals. C
+- [~] **DB-06** `getImage`, `updateImage`, `trashImage`, `restoreImage`, `restoreAllTrashed`, `deleteImage`, `emptyTrash`, `getImageCounts`. Deleting removes the embedding too and leaves the files. C
+- [~] **DB-07** `getTags`, `createTag`, `deleteTag`, `addTagToImage`, `removeTagFromImage`, `getTagsForImage`: counts, order, case handling. C
+- [~] **DB-08** `getColorsForImage` in stored order. C
+- [~] **DB-09** `getSimilarityPrefs`, `setSimilarityPrefs`: tiers, limits 4–48, default 14, older saved formats, partial saves. T
+- [~] **DB-10** `getPreferences`, `setPreferences`: `preferences.json` with the same defaults, repair of bad values, and write-then-rename. T
 
 ## 3. Import (`main/importer.ts`, `import-scan.ts`, `image-formats.ts`, `video.ts`)
 
@@ -60,9 +61,9 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 
 ## 4. Colours and hashes (`main/color-extractor.ts`, `ai/phash.ts`)
 
-- [ ] **COL-01** Palettes: same colours, percentages and order. C
-- [ ] **COL-02** Colour index: chromatic flag, both hue bins, strengths, degrees. C
-- [ ] **COL-03** 64-bit perceptual hash, stored in the same byte order. C
+- [~] **COL-01** Palettes: same colours, percentages and order. C
+- [~] **COL-02** Colour index: chromatic flag, both hue bins, strengths, degrees. C
+- [~] **COL-03** 64-bit perceptual hash, stored in the same byte order. C
 - [ ] **COL-04** 5 s after launch, missing palettes are filled in without slowing the window. T
 
 ## 5. AI (`main/ai/`, `main/ipc-handlers.ts`)

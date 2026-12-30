@@ -1,0 +1,209 @@
+//! Does a list of things to a library through the Rust core and prints what each gave back, for
+//! `parity/library.mjs` to compare with 1.6.0.
+//!
+//! Usage: library <user data folder> < operations.json
+//! Operations are `[name, argument...]`, named and shaped as 1.6.0's window asked for them. A string
+//! `"$n"` or `"$n.key"` is what operation n gave back.
+
+use std::io::Read;
+use std::path::Path;
+
+use anyhow::{Context, Result, bail};
+use muse_core::db::{self, folders, images, similarity, tags};
+use muse_core::preferences::{PreferencesFile, UpdateCheck};
+use muse_core::{palette, sync};
+use rusqlite::Connection;
+use serde::Serialize;
+use serde_json::{Value, json};
+
+fn main() -> Result<()> {
+    let user_data = std::env::args().nth(1).context("which folder?")?;
+    let user_data = Path::new(&user_data);
+    let mut input = String::new();
+    std::io::stdin().read_to_string(&mut input)?;
+    let operations: Vec<Vec<Value>> = serde_json::from_str(&input)?;
+
+    let db = db::open(&db::library_dir(user_data))?;
+    let mut prefs = PreferencesFile::open(user_data);
+    let mut results: Vec<Value> = Vec::new();
+    for operation in operations {
+        let filled: Vec<Value> = operation.iter().map(|v| fill(v, &results)).collect();
+        let name = filled[0].as_str().context("an operation has no name")?;
+        let result = run(&db, &mut prefs, name, &filled[1..]);
+        results.push(result.unwrap_or_else(|e| json!({ "threw": format!("{name}: {e}") })));
+    }
+    println!("{}", serde_json::to_string(&results)?);
+    Ok(())
+}
+
+fn fill(value: &Value, results: &[Value]) -> Value {
+    match value {
+        Value::String(s) if s.starts_with('$') => {
+            let (n, key) = s[1..].split_once('.').unwrap_or((&s[1..], ""));
+            let result = &results[n.parse::<usize>().expect("an operation's number")];
+            if key.is_empty() {
+                result.clone()
+            } else {
+                result[key].clone()
+            }
+        }
+        Value::Array(items) => items.iter().map(|v| fill(v, results)).collect(),
+        Value::Object(fields) => fields
+            .iter()
+            .map(|(k, v)| (k.clone(), fill(v, results)))
+            .collect(),
+        other => other.clone(),
+    }
+}
+
+fn give(value: impl Serialize) -> Result<Value> {
+    Ok(serde_json::to_value(value)?)
+}
+
+fn text(value: Option<&Value>) -> Option<String> {
+    value.and_then(Value::as_str).map(str::to_owned)
+}
+
+/// Left out is "leave it"; null is "clear it".
+fn clearable(from: &Value, key: &str) -> Option<Option<String>> {
+    from.get(key).map(|v| text(Some(v)))
+}
+
+fn colors(db: &Connection, image: &str) -> Result<Value> {
+    let rows: Vec<_> = images::colors(db, image)?
+        .iter()
+        .map(|c| json!({ "hex_color": c.hex, "percentage": c.percentage }))
+        .collect();
+    give(rows)
+}
+
+fn run(db: &Connection, prefs: &mut PreferencesFile, name: &str, args: &[Value]) -> Result<Value> {
+    let none = Value::Null;
+    let first = args.first().unwrap_or(&none);
+    let second = args.get(1).unwrap_or(&none);
+    let id = first.as_str().unwrap_or_default();
+    match name {
+        "folders:getAll" => give(folders::all(db)?),
+        "folders:create" => give(folders::create(db, id, second.as_str())?),
+        "folders:update" => {
+            let changes = folders::Changes {
+                name: text(second.get("name")),
+                parent_id: clearable(second, "parent_id"),
+                sort_order: second.get("sort_order").and_then(Value::as_i64),
+                color: clearable(second, "color"),
+            };
+            give(folders::update(db, id, changes)?)
+        }
+        "folders:delete" => give(folders::delete(db, id)?),
+
+        "images:query" => {
+            let filter = images::Filter {
+                trashed: first["is_trashed"].as_bool().unwrap_or(false),
+                folder_id: clearable(first, "folder_id"),
+                file_type: text(first.get("file_type")),
+                tag_ids: serde_json::from_value(first["tag_ids"].clone()).unwrap_or_default(),
+                untagged: first["untagged"].as_bool().unwrap_or(false),
+            };
+            let limit = match second.as_i64() {
+                None => Some(100),
+                Some(n) => u32::try_from(n).ok().filter(|&n| n > 0),
+            };
+            let offset = args.get(2).and_then(Value::as_u64).unwrap_or(0) as u32;
+            let (images, total) = images::query(db, &filter, limit, offset)?;
+            Ok(json!({ "images": images, "total": total }))
+        }
+        "images:getById" => give(images::get(db, id)?),
+        "images:update" => {
+            let changes = images::Changes {
+                title: text(second.get("title")),
+                notes: text(second.get("notes")),
+                alt_text: text(second.get("alt_text")),
+                source_url: text(second.get("source_url")),
+                folder_id: clearable(second, "folder_id"),
+            };
+            give(images::update(db, id, changes)?)
+        }
+        "images:trash" => give(images::trash(db, id)?),
+        "images:restore" => give(images::restore(db, id)?),
+        "images:delete" => give(images::delete(db, id)?),
+        "images:restoreAll" => give(images::restore_all(db)?),
+        "images:emptyTrash" => give(images::empty_trash(db)?),
+        "images:getCounts" => give(images::counts(db)?),
+
+        "tags:getAll" => give(tags::all(db)?),
+        "tags:create" => give(tags::create(db, id, second.as_str())?),
+        "tags:delete" => give(tags::delete(db, id)?),
+        "tags:addToImage" => give(tags::add_to_image(
+            db,
+            id,
+            second.as_str().unwrap_or_default(),
+            false,
+            None,
+        )?),
+        "tags:removeFromImage" => give(tags::remove_from_image(
+            db,
+            id,
+            second.as_str().unwrap_or_default(),
+        )?),
+        "tags:getForImage" => give(tags::for_image(db, id)?),
+        "colors:getForImage" => colors(db, id),
+
+        "similarity:load" => give(similarity::load(db)?.to_json()),
+        "similarity:save" => {
+            let floor = first.get("similarityFloor").map(|v| match v.as_str() {
+                Some("broad") => Some(similarity::Likeness::Broad),
+                Some("balanced") => Some(similarity::Likeness::Balanced),
+                Some("strict") => Some(similarity::Likeness::Strict),
+                _ => None,
+            });
+            let max_results = first.get("maxResults").and_then(Value::as_i64);
+            give(similarity::save(db, similarity::Changes { floor, max_results })?.to_json())
+        }
+
+        "preferences:get" => give(prefs.get()),
+        "preferences:set" => {
+            let changed = prefs.change(|p| {
+                let on = |key: &str| first.get(key).and_then(Value::as_bool);
+                p.check_updates_on_launch =
+                    on("checkUpdatesOnLaunch").unwrap_or(p.check_updates_on_launch);
+                p.describe_imports = on("describeImports").unwrap_or(p.describe_imports);
+                p.accept_captures = on("acceptCaptures").unwrap_or(p.accept_captures);
+                if let Some(days) = first.get("emptyTrashAfterDays").and_then(Value::as_u64) {
+                    p.empty_trash_after_days = days as u32;
+                }
+                if let Some(board) = clearable(first, "captureFolderId") {
+                    p.capture_folder_id = board;
+                }
+                if let Some(check) = first.get("lastUpdateCheck") {
+                    p.last_update_check = Some(UpdateCheck {
+                        at: check["at"].as_i64().unwrap_or(0),
+                        up_to_date: check["upToDate"].as_bool().unwrap_or(false),
+                        latest_version: text(check.get("latestVersion")),
+                        error: text(check.get("error")),
+                    });
+                }
+            });
+            give(changed)
+        }
+
+        // Not things 1.6.0's window could ask for, but what its importer and startup do.
+        "test:colors" => {
+            let path = second.as_str().unwrap_or_default();
+            let source = muse_core::pictures::Source::File(Path::new(path));
+            images::set_colors(db, id, &palette::extract(source))?;
+            if let Some(index) = muse_core::color_index::compute(source) {
+                images::set_color_index(db, id, &index)?;
+            }
+            colors(db, id)
+        }
+        "test:withoutPalettes" => give(
+            images::without_palettes(db)?
+                .iter()
+                .map(|r| &r.0)
+                .collect::<Vec<_>>(),
+        ),
+        "test:claimDevice" => give(sync::schema::claim_device(db, id)?),
+        "test:markChanged" => give(sync::schema::mark_image_changed(db, id)?),
+        _ => bail!("the Rust side doesn't do this yet"),
+    }
+}
