@@ -1,9 +1,10 @@
 //! 10,000 tiles laid out like Muse's grid (fixed height, natural width, wrapped rows). Only
 //! visible rows exist, thumbnails decode off the main thread, and the oldest are dropped.
 
+use crate::drops::Dropped;
 use gpui::{
-    Context, ExternalDragPayload, ExternalPaths, FileDragPaths, RenderImage, Task,
-    UniformListScrollHandle, Window, div, img, prelude::*, px, rgb, uniform_list,
+    Context, ExternalDragPayload, FileDragPaths, RenderImage, Task, UniformListScrollHandle,
+    Window, div, img, prelude::*, px, rgb, uniform_list,
 };
 use std::{
     collections::{HashMap, VecDeque},
@@ -106,8 +107,8 @@ impl Grid {
             .collect();
         #[cfg(target_os = "macos")]
         crate::mac::accept_browser_drops(window, cx.weak_entity(), cx);
-        #[cfg(not(target_os = "macos"))]
-        let _ = (&window, &cx);
+        #[cfg(windows)]
+        crate::win::accept_drops(window, cx.weak_entity(), cx);
         let bench = std::env::var("MUSE_SPIKE_BENCH")
             .ok()
             .and_then(|s| s.parse().ok())
@@ -136,9 +137,9 @@ impl Grid {
         }
     }
 
-    pub fn dropped(&mut self, what: String, cx: &mut Context<Self>) {
+    pub fn dropped(&mut self, what: Dropped, cx: &mut Context<Self>) {
         println!("drop: {what}");
-        self.status = what;
+        self.status = what.to_string();
         cx.notify();
     }
 
@@ -272,9 +273,6 @@ impl Render for Grid {
                     .px_4()
                     .child(self.status.clone()),
             )
-            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
-                this.dropped(format!("files {:?}", paths.paths()), cx);
-            }))
             .child(
                 uniform_list(
                     "grid",
@@ -312,7 +310,12 @@ impl Render for Grid {
                                             .children(
                                                 thumb.map(|t| img(t).size_full().rounded_lg()),
                                             )
-                                            .on_drag(path, |_, _, _, cx| cx.new(|_| DragPreview))
+                                            .on_drag(path, |_path, _, _window, cx| {
+                                                // GPUI hands drags to macOS itself, below.
+                                                #[cfg(windows)]
+                                                crate::win::drag_out(_path.clone(), _window, cx);
+                                                cx.new(|_| DragPreview)
+                                            })
                                             .external_drag_payload(|path: &PathBuf, _, _| {
                                                 println!(
                                                     "drag left the window: {}",

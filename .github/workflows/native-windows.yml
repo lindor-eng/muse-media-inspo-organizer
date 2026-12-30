@@ -34,3 +34,21 @@ jobs:
           key: windows-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('native/Cargo.lock') }}
       - run: cargo build --release --locked
       - run: cargo test --release --locked
+      # GitHub's machines have no GPU, so these show that the app runs there, not how fast it is.
+      - name: Run the grid and the video
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $thumbs = New-Item -ItemType Directory "$env:RUNNER_TEMP/thumbs"
+          foreach ($n in 1..12) {
+            $picture = [System.Drawing.Bitmap]::new(200 + 30 * $n, 300)
+            $canvas = [System.Drawing.Graphics]::FromImage($picture)
+            $canvas.Clear([System.Drawing.Color]::FromArgb(20 * $n, 120, 255 - 20 * $n))
+            $picture.Save("$thumbs/$n.png")
+          }
+          $env:MUSE_SPIKE_BENCH = 6
+          foreach ($run in @(@("grid", "$thumbs"), @("video", "spike/tests/red-then-blue.mp4"))) {
+            target/release/muse-spike.exe @run
+            if ($LASTEXITCODE) { throw "$($run[0]) exited with $LASTEXITCODE" }
+          }

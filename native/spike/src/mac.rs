@@ -4,7 +4,7 @@
 //! types a browser offers, and never takes the mouse. Finder's drags offer a URL as well, so they
 //! land here too and never reach GPUI's own file handler: this view reads every drop.
 
-use crate::grid::Grid;
+use crate::{drops::Dropped, grid::Grid};
 use futures::{StreamExt as _, channel::mpsc};
 use gpui::{Context, WeakEntity, Window};
 use objc2::{
@@ -20,16 +20,6 @@ use objc2_app_kit::{
 use objc2_foundation::{NSArray, NSPoint, NSRect, NSURL};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::path::PathBuf;
-
-/// What a drag left on the pasteboard.
-#[derive(Debug, PartialEq)]
-enum Dropped {
-    Files(Vec<PathBuf>),
-    Web {
-        url: Option<String>,
-        html: Option<String>,
-    },
-}
 
 fn read_drop(board: &NSPasteboard) -> Dropped {
     // SAFETY: these are constants AppKit defines.
@@ -60,7 +50,7 @@ fn read_drop(board: &NSPasteboard) -> Dropped {
 }
 
 pub struct CatcherState {
-    drops: mpsc::UnboundedSender<String>,
+    drops: mpsc::UnboundedSender<Dropped>,
 }
 
 define_class!(
@@ -89,13 +79,8 @@ define_class!(
 
         #[unsafe(method(performDragOperation:))]
         fn perform(&self, info: &ProtocolObject<dyn NSDraggingInfo>) -> bool {
-            let text = match read_drop(&info.draggingPasteboard()) {
-                Dropped::Files(paths) => format!("files {paths:?}"),
-                Dropped::Web { url, html } => {
-                    format!("url {url:?} | html {} chars", html.map_or(0, |s| s.len()))
-                }
-            };
-            self.ivars().drops.unbounded_send(text).is_ok()
+            let what = read_drop(&info.draggingPasteboard());
+            self.ivars().drops.unbounded_send(what).is_ok()
         }
     }
 );
@@ -138,8 +123,8 @@ pub fn accept_browser_drops(window: &Window, grid: WeakEntity<Grid>, cx: &mut Co
     parent.addSubview(&catcher);
 
     cx.spawn(async move |_, cx| {
-        while let Some(text) = received.next().await {
-            grid.update(cx, |grid, cx| grid.dropped(text, cx)).ok();
+        while let Some(what) = received.next().await {
+            grid.update(cx, |grid, cx| grid.dropped(what, cx)).ok();
         }
     })
     .detach();

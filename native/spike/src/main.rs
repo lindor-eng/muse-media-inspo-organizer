@@ -2,11 +2,20 @@
 //! proves it. Usage: `muse-spike grid <folder of thumbnails>` or `muse-spike video <clip>`.
 //! `MUSE_SPIKE_BENCH=<seconds>` scrolls the grid by itself, prints frame times, and quits.
 
+mod drops;
 mod grid;
 #[cfg(target_os = "macos")]
 mod mac;
-#[cfg(target_os = "macos")]
 mod video;
+#[cfg(windows)]
+mod win;
+
+#[cfg(target_os = "macos")]
+#[path = "clip_mac.rs"]
+mod clip;
+#[cfg(windows)]
+#[path = "clip_win.rs"]
+mod clip;
 
 use gpui::{App, Bounds, TaskExt as _, WindowBounds, WindowOptions, prelude::*, px, size};
 use std::path::PathBuf;
@@ -35,13 +44,12 @@ fn main() {
                     cx.new(|cx| grid::Grid::new(path, window, cx))
                 })
                 .detach_and_log_err(cx),
-            #[cfg(target_os = "macos")]
             "video" => cx
                 .open_window(options, |window, cx| {
                     cx.new(|cx| video::Player::new(path, window, cx))
                 })
                 .detach_and_log_err(cx),
-            other => panic!("unknown mode {other:?} on this system"),
+            other => panic!("unknown mode {other:?}"),
         }
         cx.activate(true);
     });
