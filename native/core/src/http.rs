@@ -202,7 +202,14 @@ impl Server {
         addresses: &[SocketAddr],
         handler: impl Fn(&mut Request) -> Response + Send + Sync + 'static,
     ) -> io::Result<Self> {
-        let listener = TcpListener::bind(addresses)?;
+        Self::on(TcpListener::bind(addresses)?, handler)
+    }
+
+    /// Answers on this.
+    pub fn on(
+        listener: TcpListener,
+        handler: impl Fn(&mut Request) -> Response + Send + Sync + 'static,
+    ) -> io::Result<Self> {
         let address = listener.local_addr()?;
         let shared = Arc::new(Shared {
             handler: Box::new(handler),

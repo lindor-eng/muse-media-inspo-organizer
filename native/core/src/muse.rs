@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::thread;
 use std::time::Duration;
 
@@ -18,6 +18,12 @@ use crate::http::Server;
 use crate::import::{Imported, Importer, Outcome, Progress, Summary, Totals};
 use crate::preferences::{Preferences, PreferencesFile, UpdateCheck};
 use crate::queue::{Lane, Queue};
+use crate::sync::computer;
+use crate::sync::discovery::{Bonjour, Discover};
+use crate::sync::engine::{Notice, Options, SyncEngine, SyncState, SyncSummary};
+use crate::sync::schema::claim_device;
+use crate::sync::sealer::{Sealer, Unsealed};
+use crate::sync::timers::{Timer, Timers};
 use crate::updates::{self, Update};
 use crate::{bundle, capture, extension, palette, time};
 
@@ -33,7 +39,14 @@ pub enum Event {
     LibraryChanged,
     /// There's a newer Muse. Only said after the check at launch.
     Update(Update),
+    /// For Settings, whenever something in it changes.
+    Sync(Box<SyncState>),
+    /// What a paired computer sent.
+    Synced(SyncSummary),
 }
+
+/// While a lot is coming from another computer, how often the window hears of it.
+const REFRESH_EVERY: Duration = Duration::from_secs(3);
 
 /// Where this Muse keeps things and what it talks to.
 #[derive(Clone, Debug)]
@@ -101,6 +114,8 @@ struct Inner {
     preferences: Mutex<PreferencesFile>,
     queue: Queue,
     staging: Staging,
+    /// Empty until it's ready, soon after the start.
+    sync: OnceLock<SyncEngine>,
     events: Events,
 }
 
@@ -127,6 +142,7 @@ impl Muse {
             preferences,
             queue,
             staging: Staging::default(),
+            sync: OnceLock::new(),
             events,
         })))
     }
@@ -382,6 +398,30 @@ impl Muse {
         extension::installed(user_data)
     }
 
+    // MARK: - Sync
+
+    /// `None` for a moment as Muse starts.
+    pub fn sync(&self) -> Option<&SyncEngine> {
+        self.0.sync.get()
+    }
+
+    fn start_sync(&self) -> Result<()> {
+        if let Some(machine) = computer::id() {
+            claim_device(&self.connect()?, &machine)?;
+        }
+        let discover: Discover = Box::new(|seen| Ok(Box::new(Bonjour::start(seen, None)?)));
+        let engine = SyncEngine::open(Options {
+            user_data: self.0.setup.user_data.clone(),
+            sealer: sealer(self.0.setup.packaged),
+            name: computer::name(),
+            discover,
+            host: None,
+            notice: pass_on(self.0.events.clone()),
+        })?;
+        self.0.sync.get_or_init(|| engine).start();
+        Ok(())
+    }
+
     // MARK: - New versions
 
     /// Looks for a newer Muse. What's found is remembered for Settings.
@@ -425,6 +465,7 @@ impl Muse {
             muse.install_extension();
             Ok(())
         });
+        self.later(0, None, Self::start_sync);
         self.later(0, None, |muse| {
             match muse.start_engine() {
                 Ok(()) => muse.later(10, None, |muse| muse.upgrade_captions().map(drop)),
@@ -451,6 +492,9 @@ impl Muse {
     /// To be called as Muse quits.
     pub fn stop(&self) {
         self.listen_for_captures(false);
+        if let Some(sync) = self.sync() {
+            sync.stop();
+        }
         self.0.engine.stop();
     }
 
@@ -518,6 +562,44 @@ impl Muse {
     }
 }
 
+fn sealer(packaged: bool) -> Box<dyn Sealer> {
+    #[cfg(target_os = "macos")]
+    if packaged {
+        return Box::new(crate::sync::sealer::Keychain);
+    }
+    let _ = packaged;
+    Box::new(Unsealed)
+}
+
+/// What sync says, as events. A long sync changes the library over and over, so the window only
+/// hears of that now and then, and once at the end.
+fn pass_on(events: Events) -> Box<dyn Fn(Notice) + Send + Sync> {
+    let timers = Timers::default();
+    let due = Arc::<Mutex<Option<Timer>>>::default();
+    Box::new(move |notice| match notice {
+        Notice::State(state) => events(Event::Sync(state)),
+        Notice::LibraryChanged => {
+            let mut set = due.lock().unwrap_or_else(PoisonError::into_inner);
+            if set.is_none() {
+                let (due, events) = (due.clone(), events.clone());
+                *set = Some(timers.after(REFRESH_EVERY, move |timer| {
+                    let mut set = due.lock().unwrap_or_else(PoisonError::into_inner);
+                    if set.take_if(|t| *t == timer).is_some() {
+                        events(Event::LibraryChanged);
+                    }
+                }));
+            }
+        }
+        Notice::Synced(summary) => {
+            if let Some(timer) = due.lock().unwrap_or_else(PoisonError::into_inner).take() {
+                timers.cancel(timer);
+            }
+            events(Event::LibraryChanged);
+            events(Event::Synced(summary));
+        }
+    })
+}
+
 fn bytes_in(dir: &Path) -> u64 {
     let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
     entries
@@ -527,4 +609,33 @@ fn bytes_in(dir: &Path) -> u64 {
             _ => 0,
         })
         .sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_sync_is_mentioned_now_and_then() {
+        let (say, said) = std::sync::mpsc::channel();
+        let notice = pass_on(Arc::new(move |event| say.send(event).unwrap()));
+        let summary = SyncSummary {
+            device_id: "a".into(),
+            name: "Studio".into(),
+            added: 1,
+            removed: 0,
+            changed: 0,
+        };
+        notice(Notice::LibraryChanged);
+        notice(Notice::LibraryChanged);
+        assert!(said.try_recv().is_err());
+        notice(Notice::Synced(summary.clone()));
+        let heard: Vec<_> = said.try_iter().collect();
+        assert_eq!(heard, [Event::LibraryChanged, Event::Synced(summary)]);
+        notice(Notice::LibraryChanged);
+        notice(Notice::LibraryChanged);
+        let soon = REFRESH_EVERY + Duration::from_secs(1);
+        assert_eq!(said.recv_timeout(soon), Ok(Event::LibraryChanged));
+        assert!(said.recv_timeout(Duration::from_millis(200)).is_err());
+    }
 }

@@ -92,7 +92,7 @@ async function extension() {
     ['folders:create', 'Captures', null], ['preferences:set', { captureFolderId: '$0.id', describeImports: false }],
     ['app:start'], ['test:pause', 300], ['app:listening'], ['test:until', '@/asked'], ['app:events'], ['images:getCounts'],
     ['preferences:set', { acceptCaptures: false }], ['test:pause', 100], ['app:listening'], ['preferences:set', { acceptCaptures: true }], ['test:pause', 200], ['app:listening'],
-    ['extension:id'], ['extension:install'], ['app:libraryInfo'], ['app:stop'], ['app:listening'],
+    ['sync:state'], ['sync:setName', ' Studio '], ['sync:state'], ['extension:id'], ['extension:install'], ['app:libraryInfo'], ['app:stop'], ['app:listening'],
   ], { env, meanwhile: async (a, b) => {
     fs.mkdirSync(path.join(a, 'library'), { recursive: true });
     for (const dir of [a, b]) { fs.mkdirSync(path.join(dir, 'library'), { recursive: true }); fs.writeFileSync(path.join(dir, 'library/off'), ''); }

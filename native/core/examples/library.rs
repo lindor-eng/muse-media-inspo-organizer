@@ -48,6 +48,8 @@ fn event_json(event: Event) -> Value {
         Event::Indexing(w) => work("indexing", w),
         Event::LibraryChanged => json!(["changed"]),
         Event::Update(update) => json!(["update", update_json(&update)]),
+        Event::Sync(state) => json!(["sync", state]),
+        Event::Synced(summary) => json!(["synced", summary]),
     }
 }
 
@@ -129,7 +131,12 @@ fn main() -> Result<()> {
 
     let events: Events = Arc::default();
     let heard = events.clone();
-    let hear = move |event| heard.lock().expect("no one panics").push(event_json(event));
+    let hear = move |event| {
+        // Asked for with `sync:state`.
+        if !matches!(event, Event::Sync(_)) {
+            heard.lock().expect("no one panics").push(event_json(event));
+        }
+    };
     let muse = Muse::open(setup(user_data), Arc::new(hear))?;
     let mut side = Rust {
         db: muse.connect()?,
@@ -689,6 +696,11 @@ impl Rust {
                     .map(|r| &r.0)
                     .collect::<Vec<_>>(),
             ),
+            "sync:state" => give(muse.sync().context("not started")?.state()),
+            "sync:setName" => {
+                muse.sync().context("not started")?.set_name(id);
+                Ok(Value::Null)
+            }
             "sync:read" => {
                 let limit = second.as_u64().unwrap_or(0) as usize;
                 give(changes::read(db, first.as_i64().unwrap_or(0), limit)?)

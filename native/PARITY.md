@@ -119,17 +119,17 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 ## 9. Sync (`main/sync/`)
 
 - [~] **SYN-01** Change log, triggers, version clock, first-time backfill and device identity match. C
-- [ ] **SYN-02** Request signing, replay and clock checks, sealed replies and file streams match byte for byte in both directions. T
-- [ ] **SYN-03** Pairing: six-digit code, Allow, Codes Match, refusal, two-minute expiry, busy and failure messages. `pairWith`, `confirmPair`, `cancelPair`, `respondToPair`. T
-- [ ] **SYN-04** Found through Bonjour `_muse-sync._tcp` with the same details, so 1.6.0 and 2.0 see each other. H
-- [ ] **SYN-05** Pull, files first, 50 rows a page, three downloads at once, damaged files refused. T
+- [~] **SYN-02** Request signing, replay and clock checks, sealed replies and file streams match byte for byte in both directions. T
+- [~] **SYN-03** Pairing: six-digit code, Allow, Codes Match, refusal, two-minute expiry, busy and failure messages. `pairWith`, `confirmPair`, `cancelPair`, `respondToPair`. T
+- [ ] **SYN-04** Found through Bonjour `_muse-sync._tcp` with the same details, so 1.6.0 and 2.0 see each other. `parity/sync.mjs bonjour` does this on one Mac, through 1.6.0's own Bonjour code; two real ones are still to be tried. H
+- [~] **SYN-05** Pull, files first, 50 rows a page, three downloads at once, damaged files refused. T
 - [~] **SYN-06** Conflicts, ties, duplicates merged, deletions, boards that would contain themselves. T
-- [ ] **SYN-07** Nudges, the 60 s check, waking, network changes, quiet retries at 5, 15 and 30 s. T
-- [ ] **SYN-08** `getSyncState`, `onSyncState`, `onSyncSummary`: countdown and toast totals. T
-- [ ] **SYN-09** `setSyncEnabled`, `setSyncName`, `syncNow`, `leaveSync`; `sync.json` in the same format. T
-- [ ] **SYN-10** A Mac paired under 1.6.0 stays paired: the key sealed by Electron's safeStorage is readable. H
-- [ ] **SYN-11** The grid refreshes at most every 3 s during a sync and once at the end. T
-- [ ] **SYN-12** `verify-sync` passes with Rust on both sides, and with 1.6.0 on one side. T
+- [~] **SYN-07** Nudges, the 60 s check, waking, network changes, quiet retries at 5, 15 and 30 s. T
+- [~] **SYN-08** `getSyncState`, `onSyncState`, `onSyncSummary`: countdown and toast totals. T
+- [~] **SYN-09** `setSyncEnabled`, `setSyncName`, `syncNow`, `leaveSync`; `sync.json` in the same format. T
+- [ ] **SYN-10** A Mac paired under 1.6.0 stays paired: the key sealed by Electron's safeStorage is readable. A unit test opens one Electron sealed, with its stand-in for the keychain; the real keychain waits for a signed app. H
+- [~] **SYN-11** The grid refreshes at most every 3 s during a sync and once at the end. T
+- [~] **SYN-12** `verify-sync` passes with Rust on both sides, and with 1.6.0 on one side. T
 - [ ] **SYN-13** A pairing request bounces the Dock icon until Muse is opened. H
 
 ## 10. Main window (`renderer/App.tsx`, `R/layout/AppShell.tsx`)
@@ -225,6 +225,12 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
   why, and an earlier export of the same name stays until the new one is finished.
 - **Temporary files** left by an import or export that was cut short are cleared at the next launch, once
   an hour old. 1.6.0 has code for this but never runs it.
+
+- **Cancelling a request to pair before the other Mac has answered.** 1.6.0 leaves the other Mac asking
+  about it, and too busy to pair with anyone else, for two minutes. Here it's told.
+- **A Mac that goes to sleep or drops off the network without saying so** is shown as offline after about two
+  minutes, when what Bonjour knew of it runs out. 1.6.0 goes on trying and shows "Couldn't reach".
+- **A Mac that leaves the network between two pulls** isn't shown as syncing for ever after.
 
 - **A model download that fails part way.** 1.6.0 ignores what Ollama says about it and shows "done".
   Here it goes back to offering the download, as it does for other failures.

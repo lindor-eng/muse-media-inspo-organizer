@@ -1,0 +1,135 @@
+//! How the group's key is kept in `sync.json`: sealed by the system, so a copy of the file is no
+//! use to anyone.
+
+use anyhow::{Result, bail};
+
+use crate::base64;
+
+pub trait Sealer: Send + Sync {
+    fn seal(&self, secret: &[u8]) -> String;
+    fn open(&self, sealed: &str) -> Result<Vec<u8>>;
+}
+
+/// Not sealed at all, for a Muse being developed, which shouldn't touch the keychain.
+pub struct Unsealed;
+
+const PLAIN: &str = "b64:";
+
+impl Sealer for Unsealed {
+    fn seal(&self, secret: &[u8]) -> String {
+        format!("{PLAIN}{}", base64::encode(secret))
+    }
+
+    fn open(&self, sealed: &str) -> Result<Vec<u8>> {
+        match sealed.strip_prefix(PLAIN) {
+            Some(plain) => Ok(base64::decode(plain)),
+            None => bail!("unrecognised key format"),
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub use keychain::Keychain;
+
+#[cfg(target_os = "macos")]
+mod keychain {
+    use aes::Aes128;
+    use anyhow::{Context, Result, anyhow, bail};
+    use cbc::cipher::block_padding::Pkcs7;
+    use cbc::cipher::{BlockModeDecrypt, BlockModeEncrypt, KeyIvInit};
+    use security_framework::passwords;
+    use sha1::Sha1;
+
+    use super::{Sealer, Unsealed};
+    use crate::{base64, sync::crypto};
+
+    const SERVICE: &str = "Muse Safe Storage";
+    const ACCOUNT: &str = "Muse Key";
+    const SEALED: &str = "ss:";
+    /// Goes before what's sealed this way.
+    const VERSION: &[u8] = b"v10";
+    const IV: [u8; 16] = [b' '; 16];
+    /// What the Security framework says when there's no such item.
+    const NOT_FOUND: i32 = -25300;
+
+    /// As 1.6.0 does it, with a password that Electron's `safeStorage` made and keeps in the
+    /// keychain. So each can read what the other sealed, and computers stay paired.
+    pub struct Keychain;
+
+    impl Sealer for Keychain {
+        fn seal(&self, secret: &[u8]) -> String {
+            match password(true) {
+                Ok(password) => seal_with(&password, secret),
+                Err(e) => {
+                    log::warn!(
+                        "the keychain can't be used, so the sync key is stored as it is: {e:#}"
+                    );
+                    Unsealed.seal(secret)
+                }
+            }
+        }
+
+        fn open(&self, sealed: &str) -> Result<Vec<u8>> {
+            match sealed.strip_prefix(SEALED) {
+                Some(sealed) => open_with(&password(false)?, sealed),
+                None => Unsealed.open(sealed),
+            }
+        }
+    }
+
+    /// Made if there isn't one and it's wanted, in the way Chromium makes one.
+    fn password(make: bool) -> Result<Vec<u8>> {
+        match passwords::get_generic_password(SERVICE, ACCOUNT) {
+            Err(e) if e.code() == NOT_FOUND && make => {
+                let new = base64::encode(&crypto::random::<16>()).into_bytes();
+                passwords::set_generic_password(SERVICE, ACCOUNT, &new)?;
+                Ok(new)
+            }
+            found => found.context("couldn't read the keychain"),
+        }
+    }
+
+    fn key(password: &[u8]) -> [u8; 16] {
+        pbkdf2::pbkdf2_hmac_array::<Sha1, 16>(password, b"saltysalt", 1003)
+    }
+
+    /// The text of a secret is what's sealed, since `safeStorage` only takes text.
+    pub(super) fn seal_with(password: &[u8], secret: &[u8]) -> String {
+        let text = base64::encode(secret);
+        let sealed = cbc::Encryptor::<Aes128>::new(&key(password).into(), &IV.into())
+            .encrypt_padded_vec::<Pkcs7>(text.as_bytes());
+        format!("{SEALED}{}", base64::encode(&[VERSION, &sealed].concat()))
+    }
+
+    pub(super) fn open_with(password: &[u8], sealed: &str) -> Result<Vec<u8>> {
+        let sealed = base64::decode(sealed);
+        let Some(sealed) = sealed.strip_prefix(VERSION) else {
+            bail!("sealed in some other way");
+        };
+        let text = cbc::Decryptor::<Aes128>::new(&key(password).into(), &IV.into())
+            .decrypt_padded_vec::<Pkcs7>(sealed)
+            .map_err(|_| anyhow!("sealed with another password"))?;
+        Ok(base64::decode(std::str::from_utf8(&text)?))
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::keychain::{open_with, seal_with};
+    use super::{Sealer, Unsealed};
+
+    /// Sealed by Electron's own `safeStorage`, run with `--use-mock-keychain`, whose password
+    /// is always this.
+    #[test]
+    fn as_electron_seals() {
+        let secret: Vec<u8> = (0..32).collect();
+        let sealed = "ss:djEwsZA/cC5tNSkbbAK/uJs9zqhZmapc0CdmnTTehjtVccAGQU8/cQQiPaoaE8tuTGsM";
+        let password = b"mock_password";
+        assert_eq!(seal_with(password, &secret), sealed);
+        assert_eq!(open_with(password, &sealed[3..]).unwrap(), secret);
+        assert!(open_with(b"another", &sealed[3..]).is_err());
+        assert!(open_with(password, "bm90IHNlYWxlZA==").is_err());
+        assert_eq!(Unsealed.open(&Unsealed.seal(&secret)).unwrap(), secret);
+        assert!(Unsealed.open(sealed).is_err());
+    }
+}

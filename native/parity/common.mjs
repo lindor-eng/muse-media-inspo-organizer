@@ -20,13 +20,13 @@ export const environment = { old: {}, rust: {} };
 
 export const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf-8' });
 
-export async function bundle(input, file) {
+export async function bundle(input, file, plugins = []) {
   const { build } = await import(pathToFileURL(require.resolve('rolldown')));
   await build({
     input, platform: 'node', logLevel: 'warn',
     external: ['better-sqlite3', 'sqlite-vec', 'sharp', /^node-vibrant/, 'bonjour-service'],
     // A Muse that's running has the real port, and Electron won't say its resources are elsewhere.
-    plugins: [{ name: 'elsewhere', transform: (code, id) => (id.includes('/src/main/') ? code.replace('CAPTURE_PORT = 47821', 'CAPTURE_PORT = Number(process.env.MUSE_PORT ?? 1)').replaceAll('process.resourcesPath', 'process.env.MUSE_RESOURCES') : null) }],
+    plugins: [{ name: 'elsewhere', transform: (code, id) => (id.includes('/src/main/') ? code.replace('CAPTURE_PORT = 47821', 'CAPTURE_PORT = Number(process.env.MUSE_PORT ?? 1)').replaceAll('process.resourcesPath', 'process.env.MUSE_RESOURCES') : null) }, ...plugins],
     resolve: { alias: { electron: path.join(native, 'parity/old/electron.ts') } },
     output: { file, format: 'cjs' },
   });

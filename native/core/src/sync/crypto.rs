@@ -134,7 +134,7 @@ impl GroupKeys {
             return Err("malformed");
         };
         let now = time::millis(SystemTime::now());
-        let at: i64 = signed.time.parse().map_err(|_| "clock")?;
+        let at: i64 = signed.time.parse().map_err(|_| "signature")?;
         if now.abs_diff(at) > MAX_SKEW_MS as u64 {
             return Err("clock");
         }

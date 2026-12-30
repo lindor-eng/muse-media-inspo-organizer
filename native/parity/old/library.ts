@@ -34,6 +34,7 @@ import { buildContactSheet, probeDurationMs } from '../../../src/main/video';
 import { describeImportStatus } from '../../../src/shared/import-status';
 import { formatDuration } from '../../../src/shared/media-type';
 import { applyRows, missingFiles, missingReferences, pendingFiles, readChanges, readRows, wanted } from '../../../src/main/sync/changes';
+import { startSync } from '../../../src/main/sync/index';
 import { claimDeviceIdentity, markImageChanged } from '../../../src/main/sync/schema';
 
 // Its Ollama is always at one address; send what's meant for that to the stand-in.
@@ -114,7 +115,8 @@ function handlers(db: Database.Database): Map<string, Handler> {
     }
     return null;
   });
-  add('app:events', () => sent.splice(0).map(([channel, payload]) => {
+  // What sync says of itself is asked for with `sync:state`.
+  add('app:events', () => sent.splice(0).filter(([channel]) => channel !== 'sync:state').map(([channel, payload]) => {
     const { current, total, status } = (payload ?? {}) as { current: number; total: number; status: string };
     if (channel === 'import:progress') return ['import', describeImportStatus(payload as never)];
     if (channel === 'autotag:progress') return ['tagging', current, total, status];
@@ -127,8 +129,11 @@ function handlers(db: Database.Database): Map<string, Handler> {
     if (getPreferences().acceptCaptures) startCaptureServer(hooks.importCaptured);
     settings();
     syncBrowserExtension();
+    startSync(db);
     return null;
   });
+  add('sync:state', () => asked.get('sync:getState')!());
+  add('sync:setName', (name: string) => { asked.get('sync:setName')!(null, name); return null; });
   add('app:stop', () => { stopCaptureServer(); stopOllamaServer(); return null; });
   add('app:listening', () => isCaptureServerListening());
   // Its size depends on when it was last tidied.
