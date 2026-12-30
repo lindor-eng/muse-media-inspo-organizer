@@ -107,7 +107,7 @@ impl Grid {
         #[cfg(target_os = "macos")]
         crate::mac::accept_browser_drops(window, cx.weak_entity(), cx);
         #[cfg(not(target_os = "macos"))]
-        let _ = &window;
+        let _ = (&window, &cx);
         let bench = std::env::var("MUSE_SPIKE_BENCH")
             .ok()
             .and_then(|s| s.parse().ok())

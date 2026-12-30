@@ -1,7 +1,8 @@
 //! AppKit pieces GPUI doesn't have: taking pictures and links dragged from a browser.
 //!
 //! GPUI registers its window for file drags only. A transparent view on top registers for the
-//! types a browser offers; it never takes the mouse, and file drags still reach the window.
+//! types a browser offers, and never takes the mouse. Finder's drags offer a URL as well, so they
+//! land here too and never reach GPUI's own file handler: this view reads every drop.
 
 use crate::grid::Grid;
 use futures::{StreamExt as _, channel::mpsc};
@@ -13,10 +14,50 @@ use objc2::{
 };
 use objc2_app_kit::{
     NSAutoresizingMaskOptions, NSDragOperation, NSDraggingDestination, NSDraggingInfo,
-    NSPasteboardTypeHTML, NSPasteboardTypePNG, NSPasteboardTypeTIFF, NSPasteboardTypeURL, NSView,
+    NSPasteboard, NSPasteboardTypeFileURL, NSPasteboardTypeHTML, NSPasteboardTypePNG,
+    NSPasteboardTypeTIFF, NSPasteboardTypeURL, NSView,
 };
-use objc2_foundation::{NSArray, NSPoint, NSRect};
+use objc2_foundation::{NSArray, NSPoint, NSRect, NSURL};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use std::path::PathBuf;
+
+/// What a drag left on the pasteboard.
+#[derive(Debug, PartialEq)]
+enum Dropped {
+    Files(Vec<PathBuf>),
+    Web {
+        url: Option<String>,
+        html: Option<String>,
+    },
+}
+
+fn read_drop(board: &NSPasteboard) -> Dropped {
+    // SAFETY: these are constants AppKit defines.
+    let (file, url, html) = unsafe {
+        (
+            NSPasteboardTypeFileURL,
+            NSPasteboardTypeURL,
+            NSPasteboardTypeHTML,
+        )
+    };
+    // One item per file. Finder may give a file-reference URL; `path` resolves it.
+    let files: Vec<PathBuf> = board
+        .pasteboardItems()
+        .iter()
+        .flat_map(|items| items.iter())
+        .filter_map(|item| item.stringForType(file))
+        .filter_map(|text| NSURL::URLWithString(&text)?.path())
+        .map(|path| path.to_string().into())
+        .collect();
+    if !files.is_empty() {
+        return Dropped::Files(files);
+    }
+    let text = |kind| board.stringForType(kind).map(|s| s.to_string());
+    Dropped::Web {
+        url: text(url),
+        html: text(html),
+    }
+}
 
 pub struct CatcherState {
     drops: mpsc::UnboundedSender<String>,
@@ -42,26 +83,18 @@ define_class!(
     unsafe impl NSDraggingDestination for DropCatcher {
         #[unsafe(method(draggingEntered:))]
         fn entered(&self, _info: &ProtocolObject<dyn NSDraggingInfo>) -> NSDragOperation {
-            println!("browser drag entered");
+            println!("drag entered");
             NSDragOperation::Copy
         }
 
         #[unsafe(method(performDragOperation:))]
         fn perform(&self, info: &ProtocolObject<dyn NSDraggingInfo>) -> bool {
-            let board = info.draggingPasteboard();
-            let types: Vec<String> = board
-                .types()
-                .map(|t| t.iter().map(|t| t.to_string()).collect())
-                .unwrap_or_default();
-            // SAFETY: these are constants AppKit defines.
-            let (url, html) = unsafe {
-                (board.stringForType(NSPasteboardTypeURL), board.stringForType(NSPasteboardTypeHTML))
+            let text = match read_drop(&info.draggingPasteboard()) {
+                Dropped::Files(paths) => format!("files {paths:?}"),
+                Dropped::Web { url, html } => {
+                    format!("url {url:?} | html {} chars", html.map_or(0, |s| s.len()))
+                }
             };
-            let text = format!(
-                "url {:?} | html {} chars | types {types:?}",
-                url.map(|s| s.to_string()),
-                html.map_or(0, |s| s.length()),
-            );
             self.ivars().drops.unbounded_send(text).is_ok()
         }
     }
@@ -94,6 +127,7 @@ pub fn accept_browser_drops(window: &Window, grid: WeakEntity<Grid>, cx: &mut Co
     // SAFETY: constants AppKit defines.
     let types = unsafe {
         NSArray::from_slice(&[
+            NSPasteboardTypeFileURL,
             NSPasteboardTypeURL,
             NSPasteboardTypeHTML,
             NSPasteboardTypePNG,
@@ -109,4 +143,65 @@ pub fn accept_browser_drops(window: &Window, grid: WeakEntity<Grid>, cx: &mut Co
         }
     })
     .detach();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use objc2_foundation::NSString;
+
+    #[test]
+    fn reads_every_dragged_file() {
+        let folder = std::env::temp_dir().join(format!("muse drop {}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let paths = ["one photo.png", "deux été #2.jpg"].map(|name| folder.join(name));
+        for path in &paths {
+            std::fs::write(path, "x").unwrap();
+        }
+        let urls = paths
+            .each_ref()
+            .map(|p| NSURL::fileURLWithPath(&NSString::from_str(p.to_str().unwrap())));
+        // The second goes on as the file-reference URL Finder can use.
+        let reference = urls[1].fileReferenceURL().unwrap();
+        assert!(
+            reference
+                .absoluteString()
+                .unwrap()
+                .to_string()
+                .contains("/.file/id=")
+        );
+
+        let board = NSPasteboard::pasteboardWithUniqueName();
+        board.clearContents();
+        let objects = [&*urls[0], &*reference].map(ProtocolObject::from_ref);
+        assert!(board.writeObjects(&NSArray::from_slice(&objects)));
+        let Dropped::Files(read) = read_drop(&board) else {
+            panic!("read as a web drop")
+        };
+        let real = |p: &PathBuf| p.canonicalize().unwrap();
+        assert_eq!(
+            read.iter().map(real).collect::<Vec<_>>(),
+            paths.iter().map(real).collect::<Vec<_>>()
+        );
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn reads_a_browser_picture() {
+        let board = NSPasteboard::pasteboardWithUniqueName();
+        board.clearContents();
+        let url = "https://example.com/a.avif";
+        // SAFETY: constants AppKit defines.
+        unsafe {
+            board.setString_forType(&NSString::from_str(url), NSPasteboardTypeURL);
+            board.setString_forType(&NSString::from_str("<img>"), NSPasteboardTypeHTML);
+        }
+        assert_eq!(
+            read_drop(&board),
+            Dropped::Web {
+                url: Some(url.into()),
+                html: Some("<img>".into())
+            }
+        );
+    }
 }
