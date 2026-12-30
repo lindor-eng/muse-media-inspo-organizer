@@ -1,0 +1,20 @@
+[workspace]
+resolver = "3"
+members = ["spike"]
+
+[workspace.package]
+version = "2.0.0-dev"
+edition = "2024"
+license = "MIT"
+publish = false
+
+# Everyday optimised builds link quickly; `--profile dist` is what ships.
+[profile.release]
+debug = false
+incremental = true
+
+[profile.dist]
+inherits = "release"
+lto = "thin"
+codegen-units = 1
+incremental = false
