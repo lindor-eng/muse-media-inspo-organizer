@@ -118,12 +118,12 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 
 ## 9. Sync (`main/sync/`)
 
-- [ ] **SYN-01** Change log, triggers, version clock, first-time backfill and device identity match. C
+- [~] **SYN-01** Change log, triggers, version clock, first-time backfill and device identity match. C
 - [ ] **SYN-02** Request signing, replay and clock checks, sealed replies and file streams match byte for byte in both directions. T
 - [ ] **SYN-03** Pairing: six-digit code, Allow, Codes Match, refusal, two-minute expiry, busy and failure messages. `pairWith`, `confirmPair`, `cancelPair`, `respondToPair`. T
 - [ ] **SYN-04** Found through Bonjour `_muse-sync._tcp` with the same details, so 1.6.0 and 2.0 see each other. H
 - [ ] **SYN-05** Pull, files first, 50 rows a page, three downloads at once, damaged files refused. T
-- [ ] **SYN-06** Conflicts, ties, duplicates merged, deletions, boards that would contain themselves. T
+- [~] **SYN-06** Conflicts, ties, duplicates merged, deletions, boards that would contain themselves. T
 - [ ] **SYN-07** Nudges, the 60 s check, waking, network changes, quiet retries at 5, 15 and 30 s. T
 - [ ] **SYN-08** `getSyncState`, `onSyncState`, `onSyncSummary`: countdown and toast totals. T
 - [ ] **SYN-09** `setSyncEnabled`, `setSyncName`, `syncNow`, `leaveSync`; `sync.json` in the same format. T

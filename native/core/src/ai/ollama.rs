@@ -9,9 +9,9 @@ use regex::Regex;
 use serde_json::{Value, json};
 
 use super::captions::{self, Description};
-use crate::media;
 use crate::pictures::{self, Fit, Resize, Source, Steps};
 use crate::video::ContactSheet;
+use crate::{base64, media};
 
 /// Sees pictures and writes about them. It has to be the `-instruct` one: the other spends its whole
 /// reply thinking.
@@ -405,19 +405,5 @@ fn for_model(source: Source, size: i32) -> Result<String> {
             ..Default::default()
         },
     )?;
-    Ok(to_base64(&png))
-}
-
-fn to_base64(bytes: &[u8]) -> String {
-    const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut text = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for group in bytes.chunks(3) {
-        let held =
-            group.iter().fold(0u32, |held, b| held << 8 | u32::from(*b)) << (8 * (3 - group.len()));
-        for n in 0..4 {
-            let digit = DIGITS[(held >> (18 - 6 * n)) as usize & 63];
-            text.push(if n <= group.len() { digit as char } else { '=' });
-        }
-    }
-    text
+    Ok(base64::encode(&png))
 }

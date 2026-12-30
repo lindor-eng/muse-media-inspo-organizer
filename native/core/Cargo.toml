@@ -7,7 +7,13 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+aes = "0.9"
 anyhow = "1"
+ctr = "0.10"
+getrandom = "0.4"
+ghash = "0.6"
+hkdf = "0.13"
+hmac = "0.13"
 httparse = "1"
 libloading = "0.8"
 libm = "0.2"
@@ -23,6 +29,7 @@ sqlite-vec = "=0.1.9"
 tempfile = "3"
 ureq = { version = "3", features = ["brotli", "json"] }
 url = "2"
+x25519-dalek = { version = "3", features = ["static_secrets"] }
 uuid = { version = "1", features = ["v4"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 

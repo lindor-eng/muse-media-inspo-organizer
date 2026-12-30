@@ -14,7 +14,7 @@ use url::Url;
 
 use crate::db::{folders, images};
 use crate::pictures::{self, Source};
-use crate::{media, scan, time, video};
+use crate::{base64, media, scan, time, video};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Outcome {
@@ -261,7 +261,7 @@ impl Importer<'_> {
             return invalid();
         }
         let bytes = if is_base64 {
-            base64(data)
+            base64::decode(data)
         } else {
             decode_percent(data)?.into_bytes()
         };
@@ -579,28 +579,4 @@ fn decode_percent(text: &str) -> Result<String> {
     }
     let decoded = percent_encoding::percent_decode(bytes).decode_utf8();
     Ok(decoded.map_err(|_| anyhow!("URI malformed"))?.into_owned())
-}
-
-/// Takes either alphabet and skips anything in neither, as Node does.
-pub fn base64(text: &str) -> Vec<u8> {
-    let mut bytes = Vec::with_capacity(text.len() / 4 * 3);
-    let (mut held, mut bits) = (0u32, 0);
-    for c in text.bytes() {
-        let value = match c {
-            b'A'..=b'Z' => c - b'A',
-            b'a'..=b'z' => c - b'a' + 26,
-            b'0'..=b'9' => c - b'0' + 52,
-            b'+' | b'-' => 62,
-            b'/' | b'_' => 63,
-            b'=' => break,
-            _ => continue,
-        };
-        held = held << 6 | u32::from(value);
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            bytes.push((held >> bits) as u8);
-        }
-    }
-    bytes
 }

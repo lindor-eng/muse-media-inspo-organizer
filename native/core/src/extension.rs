@@ -33,7 +33,7 @@ pub fn id(resources: &Path) -> Option<String> {
         .map_err(|e| log::warn!("couldn't read the extension's manifest: {e}"))
         .ok()?;
     let manifest: Value = serde_json::from_slice(&manifest).ok()?;
-    let key = crate::import::base64(manifest["key"].as_str()?);
+    let key = crate::base64::decode(manifest["key"].as_str()?);
     let letters = Sha256::digest(key)[..16]
         .iter()
         .flat_map(|byte| [byte >> 4, byte & 15])

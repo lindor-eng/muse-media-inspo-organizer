@@ -33,6 +33,7 @@ import { getPreferences, setPreferences } from '../../../src/main/preferences';
 import { buildContactSheet, probeDurationMs } from '../../../src/main/video';
 import { describeImportStatus } from '../../../src/shared/import-status';
 import { formatDuration } from '../../../src/shared/media-type';
+import { applyRows, missingFiles, missingReferences, pendingFiles, readChanges, readRows, wanted } from '../../../src/main/sync/changes';
 import { claimDeviceIdentity, markImageChanged } from '../../../src/main/sync/schema';
 
 // Its Ollama is always at one address; send what's meant for that to the stand-in.
@@ -63,6 +64,12 @@ function handlers(db: Database.Database): Map<string, Handler> {
     (db.prepare(`SELECT i.id FROM images i LEFT JOIN image_colors c ON c.image_id = i.id
       WHERE i.is_trashed = 0 AND i.thumbnail_path IS NOT NULL AND length(trim(i.thumbnail_path)) > 0 AND c.image_id IS NULL
       GROUP BY i.id`).all() as { id: string }[]).map((r) => r.id));
+  const files = path.join(process.env.MUSE_USER_DATA_DIR!, 'library');
+  add('sync:read', (since: number, limit: number) => readChanges(db, since, limit));
+  add('sync:pending', (since: number) => pendingFiles(db, since));
+  add('sync:rows', (refs: never[]) => readRows(db, refs));
+  add('sync:missing', (rows: never[]) => ({ rows: missingReferences(db, rows), files: missingFiles(files, rows).map((f) => [f.kind, f.name, f.hash]), wanted: wanted(db, rows).length }));
+  add('sync:apply', (rows: never[]) => { const r = applyRows(db, files, rows); return [r.applied, r.added, r.removed, r.changed]; });
   add('test:claimDevice', (machine: string) => claimDeviceIdentity(db, machine));
   add('test:markChanged', (id: string) => markImageChanged(db, id));
   // What the window would show for each stage of an import, with the results.

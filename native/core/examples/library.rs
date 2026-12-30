@@ -17,6 +17,8 @@ use muse_core::bundle::{self, Incoming, Side, Step};
 use muse_core::db::{folders, images, similarity, tags};
 use muse_core::import::{Imported, Importer, Outcome, Progress, Totals};
 use muse_core::preferences::UpdateCheck;
+use muse_core::sync::changes;
+use muse_core::sync::protocol::{Reference, Row};
 use muse_core::updates::Update;
 use muse_core::{Event, Muse, Setup, Work, drag, extension, media, palette, sync, updates, video};
 use rusqlite::Connection;
@@ -379,7 +381,7 @@ impl Rust {
                 &Importer { db, library }.address(id, second.as_str()),
             )),
             "import:bytes" => {
-                let bytes = muse_core::import::base64(id);
+                let bytes = muse_core::base64::decode(id);
                 let board = args.get(2).and_then(Value::as_str);
                 let result = Importer { db, library }.bytes(
                     &bytes,
@@ -460,7 +462,7 @@ impl Rust {
             }
             "app:address" => Ok(imported(&muse.import_address(id, second.as_str())?)),
             "app:bytes" | "app:captured" => {
-                let bytes = muse_core::import::base64(id);
+                let bytes = muse_core::base64::decode(id);
                 let filename = second.as_str().unwrap_or_default();
                 let board = args.get(2).and_then(Value::as_str);
                 Ok(imported(&if name == "app:bytes" {
@@ -687,6 +689,36 @@ impl Rust {
                     .map(|r| &r.0)
                     .collect::<Vec<_>>(),
             ),
+            "sync:read" => {
+                let limit = second.as_u64().unwrap_or(0) as usize;
+                give(changes::read(db, first.as_i64().unwrap_or(0), limit)?)
+            }
+            "sync:pending" => give(changes::pending(db, first.as_i64().unwrap_or(0))?),
+            "sync:rows" => {
+                let wanted: Vec<Reference> = serde_json::from_value(first.clone())?;
+                give(changes::read_rows(db, &wanted)?)
+            }
+            "sync:missing" => {
+                let rows: Vec<Row> = serde_json::from_value(first.clone())?;
+                let files: Vec<_> = changes::missing_files(library, &rows)
+                    .into_iter()
+                    .map(|f| json!([f.kind.folder(), f.name, f.hash]))
+                    .collect();
+                Ok(
+                    json!({ "rows": changes::missing(db, &rows)?, "files": files,
+                    "wanted": changes::wanted(db, rows)?.len() }),
+                )
+            }
+            "sync:apply" => {
+                let rows: Vec<Row> = serde_json::from_value(first.clone())?;
+                let done = changes::apply(db, library, rows)?;
+                Ok(json!([
+                    done.applied,
+                    done.added,
+                    done.removed,
+                    done.changed
+                ]))
+            }
             "test:claimDevice" => give(sync::schema::claim_device(db, id)?),
             "test:markChanged" => give(sync::schema::mark_image_changed(db, id)?),
             _ => bail!("the Rust side doesn't do this yet"),

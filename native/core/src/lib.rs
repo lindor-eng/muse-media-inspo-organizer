@@ -1,6 +1,7 @@
 //! Muse without its window.
 
 pub mod ai;
+pub mod base64;
 pub mod bundle;
 pub mod capture;
 pub mod color_index;
