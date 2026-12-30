@@ -5,8 +5,8 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, Bounds, Context, Entity, MouseButton, ObjectFit, PathPromptOptions, Pixels,
-    Point, ScrollHandle, SharedString, Subscription, Window, canvas, div, img, prelude::*, px,
+    AnyElement, App, Bounds, Context, Entity, MouseButton, ObjectFit, Pixels, Point, ScrollHandle,
+    SharedString, Subscription, Window, canvas, div, img, prelude::*, px,
 };
 use muse_core::db::images::Image;
 use muse_core::import::Progress;
@@ -883,15 +883,10 @@ impl Grid {
 
 /// File › Import Files or Folders…, and the Import button.
 pub fn choose_files(store: &Entity<Store>, cx: &mut App) {
-    let chosen = cx.prompt_for_paths(PathPromptOptions {
-        files: true,
-        directories: true,
-        multiple: true,
-        prompt: None,
-    });
+    let chosen = crate::platform::ask_for_files(cx);
     let store = store.downgrade();
     cx.spawn(async move |cx| {
-        if let Ok(Ok(Some(files))) = chosen.await
+        if let Ok(files) = chosen.await
             && !files.is_empty()
         {
             store.update(cx, |store, cx| store.import(files, cx)).ok();

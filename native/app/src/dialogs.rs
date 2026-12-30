@@ -4,8 +4,9 @@ use std::time::Duration;
 
 use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use gpui::{
-    AnyElement, App, Div, FontWeight, HighlightStyle, Hsla, MouseButton, Point, SharedString,
-    Stateful, StyledText, Task, Window, anchored, deferred, div, prelude::*,
+    AnyElement, App, Div, FontWeight, HighlightStyle, Hsla, MouseButton, Pixels, Point,
+    SharedString, Stateful, StyledText, Task, Window, anchored, canvas, deferred, div, fill,
+    prelude::*, px,
 };
 use muse_core::Muse;
 
@@ -22,6 +23,28 @@ pub fn away<S: Send + 'static, T: Send + 'static>(
     let ending =
         cx.background_spawn(async move { work(&muse, &mut |step| drop(say.unbounded_send(step))) });
     (steps, ending)
+}
+
+/// Blurs everything already drawn, all over the window, as our copy of GPUI's renderer does for a
+/// colour with a hue below zero.
+fn blurred(by: Pixels) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            if cfg!(target_os = "macos") {
+                let by = by * (f32::from(window.rem_size()) / 16.) * window.scale_factor();
+                let asked = Hsla {
+                    h: -f32::from(by),
+                    s: 0.,
+                    l: 0.,
+                    a: 0.001,
+                };
+                window.paint_quad(fill(bounds, asked));
+            }
+        },
+    )
+    .absolute()
+    .size_full()
 }
 
 /// What's behind a dialog, over everything else. Pressing it, and not the dialog, is `gone`.
@@ -41,7 +64,8 @@ pub fn backdrop(
                 .h(all.height)
                 .id(id)
                 .occlude()
-                .bg(dark)
+                .child(blurred(px(8.)))
+                .child(div().absolute().size_full().bg(dark))
                 .flex()
                 .items_center()
                 .justify_center()

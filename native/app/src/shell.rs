@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use futures::StreamExt as _;
 use gpui::{
     ClipboardEntry, ClipboardItem, Context, Entity, FocusHandle, KeystrokeEvent,
-    ModifiersChangedEvent, Subscription, Window, deferred, div, prelude::*,
+    ModifiersChangedEvent, Subscription, Task, Window, deferred, div, prelude::*,
 };
 
 use crate::bundles::Bundles;
@@ -13,6 +13,7 @@ use crate::details::Details;
 use crate::focus::Focus;
 use crate::grid::Grid;
 use crate::input;
+use crate::menus::StopSpeaking;
 use crate::models::Models;
 use crate::new_board::NewBoard;
 use crate::pairing::Pairing;
@@ -41,6 +42,8 @@ pub struct Shell {
     pub models: Entity<Models>,
     pub updating: Entity<Updating>,
     focus: FocusHandle,
+    /// While something's being read aloud, which can then be stopped.
+    speaking: Option<Task<()>>,
     _watch: Vec<Subscription>,
 }
 
@@ -88,6 +91,7 @@ impl Shell {
             updating: cx.new(|cx| Updating::new(store.clone(), cx)),
             store,
             focus,
+            speaking: None,
             _watch,
         }
     }
@@ -179,6 +183,48 @@ impl Shell {
         });
     }
 
+    /// Reads out what's in the window, or thereabouts, as nothing's selected.
+    fn read_aloud(&self, cx: &Context<Self>) {
+        let store = self.store.read(cx);
+        let counts = &store.counts;
+        let mut words = vec![
+            format!("All, {}", counts.total),
+            format!("Untagged, {}", counts.untagged),
+            format!("Trash, {}", counts.trashed),
+        ];
+        words.push("Boards".into());
+        words.extend(store.boards.iter().map(|board| board.name.clone()));
+        words.push("Tags".into());
+        words.extend(store.tags.iter().map(|tag| tag.name.clone()));
+        words.push(format!("{} items", store.total));
+        if let Some(shown) = store.shown.as_ref().filter(|_| store.open.is_some()) {
+            words.push(shown.image.title.clone());
+            words.push(shown.image.alt_text.clone());
+            words.extend(shown.tags.iter().map(|tag| tag.tag.name.clone()));
+        }
+        platform::read_aloud(&words.join(".\n"));
+    }
+
+    /// Lets it be stopped until it's over.
+    fn follow_speech(&mut self, cx: &mut Context<Self>) {
+        self.speaking = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(500))
+                    .await;
+                if !platform::is_reading() {
+                    break;
+                }
+            }
+            this.update(cx, |this, cx| {
+                this.speaking = None;
+                cx.notify();
+            })
+            .ok();
+        }));
+        cx.notify();
+    }
+
     /// ⌘V anywhere but in a text field: a copied picture, or the address of one.
     pub fn paste(&mut self, cx: &mut Context<Self>) {
         if let Some(copied) = cx.read_from_clipboard() {
@@ -242,6 +288,13 @@ impl Render for Shell {
                 this.grid.update(cx, |grid, cx| grid.set_picking(down, cx));
             }))
             .on_action(cx.listener(|this, _: &input::Paste, _, cx| this.paste(cx)))
+            .capture_action(cx.listener(|this, _: &input::StartSpeaking, _, cx| {
+                this.follow_speech(cx);
+            }))
+            .on_action(cx.listener(|this, _: &input::StartSpeaking, _, cx| this.read_aloud(cx)))
+            .when(self.speaking.is_some(), |shell| {
+                shell.on_action(|_: &StopSpeaking, _, _| platform::stop_reading())
+            })
             .on_action(cx.listener(|this, _: &input::Copy, _, cx| {
                 this.open.update(cx, |open, cx| open.copy(cx));
             }))

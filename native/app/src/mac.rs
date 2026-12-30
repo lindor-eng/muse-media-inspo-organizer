@@ -35,7 +35,9 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use super::{Drag, Dropped, Web};
 pub use crate::clip_mac::Clip;
+pub use crate::panels_mac::*;
 use crate::store::Store;
+pub use crate::words_mac::*;
 
 // MARK: - Drags over the window
 
@@ -163,7 +165,7 @@ impl DropCatcher {
 }
 
 /// GPUI's own view in a window.
-fn view(window: &Window) -> Retained<NSView> {
+pub(crate) fn view(window: &Window) -> Retained<NSView> {
     let handle = HasWindowHandle::window_handle(window).expect("a window handle");
     let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
         unreachable!("macOS windows are AppKit windows")

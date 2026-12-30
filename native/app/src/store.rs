@@ -18,7 +18,7 @@ use muse_core::palette::PaletteColor;
 use muse_core::sync::engine::SyncState;
 use muse_core::{Event, Muse};
 
-use crate::choices::{Choices, SIDEBAR_MAX, SIDEBAR_MIN, THUMB_MAX, THUMB_MIN};
+use crate::choices::Choices;
 use crate::platform::{Drag, Dropped};
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -606,14 +606,9 @@ impl Store {
     pub fn set_choices(&mut self, change: impl FnOnce(&mut Choices), cx: &mut Context<Self>) {
         let before = self.choices.clone();
         change(&mut self.choices);
-        let choices = &mut self.choices;
-        choices.thumb_height = choices.thumb_height.round().clamp(THUMB_MIN, THUMB_MAX);
-        choices.sidebar_width = choices
-            .sidebar_width
-            .round()
-            .clamp(SIDEBAR_MIN, SIDEBAR_MAX);
-        if *choices != before {
-            choices.save(&self.user_data);
+        self.choices.settle();
+        if self.choices != before {
+            self.choices.save(&self.user_data);
             cx.notify();
         }
     }

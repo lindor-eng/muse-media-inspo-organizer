@@ -152,8 +152,21 @@ async function compare(name, a, b) {
   said(`${name}: ${((far / (width * height)) * 100).toFixed(2)}% differs`);
 }
 
+/** How 1.6.0 was left by whoever used it last. */
+async function leave(scene, library) {
+  const dir = copy(library.dir, `${scene.name}-before`);
+  const side = openOld(dir, scene);
+  await side.ready;
+  for (const step of scene.before) await side.ask(step);
+  await side.close();
+  return dir;
+}
+
 async function play(scene, library) {
-  const [dirA, dirB] = ['old', 'new'].map((side) => copy(library.dir, `${scene.name}-${side}`));
+  const left = scene.before && await leave(scene, library);
+  // Its browser looks for some of this under the folder's own name, so 1.6.0 goes on in the same one.
+  const [dirA, dirB] = [left ?? copy(library.dir, `${scene.name}-old`), copy(left ?? library.dir, `${scene.name}-new`)];
+  if (left) for (const part of ['Local Storage', 'Preferences']) execFileSync('cp', ['-cR', path.join(left, part), dirB]);
   const sides = [openOld(dirA, scene), openNew(dirB, scene)];
   const steps = JSON.parse(JSON.stringify(scene.steps).replaceAll('$PICTURES', pictures).replaceAll('$WEB', web).replaceAll('$MADE', made));
   try {

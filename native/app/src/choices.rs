@@ -5,10 +5,15 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::before;
+
 pub const THUMB_MIN: f32 = 96.;
 pub const THUMB_MAX: f32 = 360.;
 pub const SIDEBAR_MIN: f32 = 180.;
 pub const SIDEBAR_MAX: f32 = 480.;
+/// How far the View menu zooms, either way, and by how much at a time.
+pub const ZOOM_MOST: f32 = 10.;
+pub const ZOOM_STEP: f32 = 0.5;
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -17,7 +22,7 @@ pub struct Choices {
     pub sidebar_width: f32,
     pub boards_collapsed: bool,
     pub tags_collapsed: bool,
-    /// Steps of the View menu's zoom, each 1.2 times the last.
+    /// Each one is 1.2 times larger than the last, as browsers have it.
     pub zoom: f32,
 }
 
@@ -39,16 +44,26 @@ fn file(user_data: &Path) -> PathBuf {
 
 impl Choices {
     pub fn load(user_data: &Path) -> Self {
-        let mut choices: Self = fs::read(file(user_data))
+        let saved = fs::read(file(user_data));
+        let first = saved.is_err();
+        let saved = saved
             .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
-        choices.thumb_height = choices.thumb_height.round().clamp(THUMB_MIN, THUMB_MAX);
-        choices.sidebar_width = choices
-            .sidebar_width
-            .round()
-            .clamp(SIDEBAR_MIN, SIDEBAR_MAX);
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok());
+        let before = || first.then(|| before::choices(user_data)).flatten();
+        let mut choices: Self = saved.or_else(before).unwrap_or_default();
+        choices.settle();
+        if first {
+            // So what 1.6.0 is left looking like after this is its own business.
+            choices.save(user_data);
+        }
         choices
+    }
+
+    /// Brings everything within what the window allows.
+    pub fn settle(&mut self) {
+        self.thumb_height = self.thumb_height.round().clamp(THUMB_MIN, THUMB_MAX);
+        self.sidebar_width = self.sidebar_width.round().clamp(SIDEBAR_MIN, SIDEBAR_MAX);
+        self.zoom = self.zoom.clamp(-ZOOM_MOST, ZOOM_MOST);
     }
 
     pub fn save(&self, user_data: &Path) {
@@ -60,6 +75,7 @@ impl Choices {
         }
     }
 
+    /// How much larger than usual everything is.
     pub fn scale(&self) -> f32 {
         1.2f32.powf(self.zoom)
     }

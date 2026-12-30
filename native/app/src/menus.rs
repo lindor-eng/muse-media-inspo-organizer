@@ -2,7 +2,9 @@
 
 use gpui::{Action, App, KeyBinding, Menu, MenuItem, OsAction, SystemMenuType, Window, actions};
 
+use crate::choices::ZOOM_STEP;
 use crate::grid::choose_files;
+use crate::platform::{Smart, is_smart};
 use crate::shell::Shell;
 use crate::{input, platform};
 
@@ -28,6 +30,8 @@ actions!(
         Minimize,
         Zoom,
         BringAllToFront,
+        ShowSubstitutions,
+        StopSpeaking,
     ]
 );
 
@@ -52,7 +56,7 @@ fn in_front<A: Action>(cx: &mut App, act: fn(&mut Shell, &mut Window, &mut gpui:
 fn zoom(shell: &mut Shell, by: Option<f32>, cx: &mut gpui::Context<Shell>) {
     shell.store.update(cx, |store, cx| {
         store.set_choices(
-            |choices| choices.zoom = by.map_or(0., |by| (choices.zoom + by).clamp(-8., 9.)),
+            |choices| choices.zoom = by.map_or(0., |by| choices.zoom + by),
             cx,
         )
     });
@@ -66,8 +70,9 @@ pub fn setup(cx: &mut App) {
         KeyBinding::new("cmd-q", Quit, None),
         KeyBinding::new("cmd-o", ImportFiles, None),
         KeyBinding::new("cmd-0", ActualSize, None),
-        KeyBinding::new("cmd-=", ZoomIn, None),
+        // The first is the one the menu shows.
         KeyBinding::new("cmd-+", ZoomIn, None),
+        KeyBinding::new("cmd-=", ZoomIn, None),
         KeyBinding::new("cmd--", ZoomOut, None),
         KeyBinding::new("ctrl-cmd-f", FullScreen, None),
         KeyBinding::new("cmd-m", Minimize, None),
@@ -83,6 +88,7 @@ pub fn setup(cx: &mut App) {
     cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
     cx.on_action(|_: &Quit, cx| cx.quit());
     cx.on_action(|_: &BringAllToFront, _| platform::bring_all_to_front());
+    cx.on_action(|_: &ShowSubstitutions, _| platform::show_substitutions());
     in_front::<Settings>(cx, |shell, _, cx| {
         shell
             .store
@@ -91,8 +97,8 @@ pub fn setup(cx: &mut App) {
     in_front::<ImportFiles>(cx, |shell, _, cx| choose_files(&shell.store, cx));
     in_front::<input::Paste>(cx, |shell, _, cx| shell.paste(cx));
     in_front::<ActualSize>(cx, |shell, _, cx| zoom(shell, None, cx));
-    in_front::<ZoomIn>(cx, |shell, _, cx| zoom(shell, Some(1.), cx));
-    in_front::<ZoomOut>(cx, |shell, _, cx| zoom(shell, Some(-1.), cx));
+    in_front::<ZoomIn>(cx, |shell, _, cx| zoom(shell, Some(ZOOM_STEP), cx));
+    in_front::<ZoomOut>(cx, |shell, _, cx| zoom(shell, Some(-ZOOM_STEP), cx));
     in_front::<FullScreen>(cx, |_, window, _| window.toggle_fullscreen());
     in_front::<Minimize>(cx, |_, window, _| window.minimize_window());
     in_front::<Zoom>(cx, |_, window, _| window.zoom_window());
@@ -117,6 +123,11 @@ pub fn setup(cx: &mut App) {
         shell.updating.update(cx, |updating, cx| updating.check(cx))
     });
 
+    show(cx);
+}
+
+/// Puts the menus up, with ticks by what's switched on.
+pub fn show(cx: &mut App) {
     let menu = |name: &'static str, items: Vec<MenuItem>| Menu::new(name).items(items);
     let line = MenuItem::separator;
     cx.set_menus([
@@ -162,6 +173,27 @@ pub fn setup(cx: &mut App) {
                 MenuItem::action("Paste and Match Style", input::PastePlain),
                 MenuItem::action("Delete", input::Delete),
                 MenuItem::os_action("Select All", input::SelectAll, OsAction::SelectAll),
+                line(),
+                MenuItem::submenu(menu(
+                    "Substitutions",
+                    vec![
+                        MenuItem::action("Show Substitutions", ShowSubstitutions),
+                        line(),
+                        MenuItem::action("Smart Quotes", input::SmartQuotes)
+                            .checked(is_smart(Smart::Quotes)),
+                        MenuItem::action("Smart Dashes", input::SmartDashes)
+                            .checked(is_smart(Smart::Dashes)),
+                        MenuItem::action("Text Replacement", input::TextReplacement)
+                            .checked(is_smart(Smart::Replacement)),
+                    ],
+                )),
+                MenuItem::submenu(menu(
+                    "Speech",
+                    vec![
+                        MenuItem::action("Start Speaking", input::StartSpeaking),
+                        MenuItem::action("Stop Speaking", StopSpeaking),
+                    ],
+                )),
             ],
         ),
         menu(

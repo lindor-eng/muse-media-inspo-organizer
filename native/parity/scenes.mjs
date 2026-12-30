@@ -45,7 +45,17 @@ Your Mac needs to be told about the new certificate, just this once. After that 
 
 Install: open the .pkg and follow along.`;
 
+const zoomed = (role, key, times) => Array.from({ length: times }, () => ({ old: { do: 'zoom', role }, new: { do: 'key', key } }));
+
 export const scenes = [
+  // Left with another width, other sizes, Boards closed and zoomed in, as 1.6.0 itself saves them.
+  { name: 'carried', before: [
+    ...start, { do: 'move', x: 237, y: 600 }, { do: 'down', x: 237, y: 600 }, { do: 'move', x: 270, y: 600 }, { do: 'move', x: 310, y: 600 }, { do: 'up', x: 310, y: 600 },
+    ...click(60, 183), ...click(1080, 24), { do: 'zoom', role: 'zoomin', times: 2 }, wait(800),
+  ], steps: [
+    ...start, shot('carried'), ...zoomed('zoomout', 'cmd--', 5), wait(800), ...away, shot('smaller'), ...zoomed('resetzoom', 'cmd-0', 1), wait(800), ...away, shot('usual'),
+    ...zoomed('zoomin', 'cmd-=', 3), wait(500), { do: 'move', x: 400, y: 24 }, wait(300), ...click(300, 24), wait(700), ...away, shot('larger'),
+  ] },
   { name: 'main', steps: [...start, shot('main'), { do: 'scroll', x: 700, y: 400, by: 700 }, wait(600), shot('scrolled'), { do: 'scroll', x: 700, y: 400, by: 9000 }, wait(600), shot('bottom')] },
   { name: 'sidebar', steps: [
     ...start, ...click(...more), wait(400), ...away, shot('nested'),
@@ -67,6 +77,13 @@ export const scenes = [
     ...right(1000, 700), wait(300), shot('menu-low'),
   ] },
   { name: 'sizes', steps: [...start, key('='), key('='), key('='), wait(500), shot('bigger'), ...Array(7).fill(key('-')), wait(700), shot('smallest'), ...click(1200, 24), text('water'), wait(200), shot('typed')] },
+  { name: 'spelling', steps: [
+    ...start, ...click(1200, 24), text('qwertish mountian and'), wait(300), text(' xylofon'), wait(900), shot('spelling-search'), text(' '), wait(900), shot('spelling-after'),
+    ...click(700, 20), wait(600), shot('spelling-left'), ...click(1190, 24), wait(1500), shot('spelling-back'),
+    ...click(700, 20), ...click(...plus), wait(400), text('A qwertish one, teh best'), wait(900), shot('spelling-prompt'), key('left'), key('left'), wait(900), shot('spelling-inside'),
+    key('right'), key('right'), text(' thing and'), wait(900), ...Array(6).fill(key('backspace')), wait(900), shot('spelling-erased'),
+    ...Array(6).fill(key('left')), wait(900), shot('spelling-away'), key('x'), wait(900), shot('spelling-changed'), key('right'), key('right'), key('right'), wait(900), shot('spelling-changed-away'),
+  ] },
   { name: 'drops', steps: [...start, { do: 'over', x: 700, y: 400 }, wait(400), shot('over'), { do: 'leave' }, wait(400), shot('left')] },
   { name: 'moving', steps: [
     ...start, { do: 'carry', x: 400, y: 150 }, over(100, 245), wait(300), shot('carrying'), drop(100, 245), wait(500), ...away,

@@ -54,6 +54,24 @@ pub enum Day {
     Other(String),
 }
 
+/// What macOS can do to words as they're typed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Smart {
+    Quotes,
+    Dashes,
+    Replacement,
+}
+
+/// What could go in place of some of the words typed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Substitute {
+    /// In UTF-16.
+    pub range: std::ops::Range<usize>,
+    pub with: String,
+    /// Whether it's to be shown first, and can be refused.
+    pub offered: bool,
+}
+
 pub fn is_address(text: &str) -> bool {
     let starts = |with: &str| {
         text.get(..with.len())

@@ -14,6 +14,7 @@ use muse_core::bundle::{self, Applied, Exported, Incoming, Phase, Side, Step};
 
 use crate::dialogs::{away, backdrop, checkbox, progress_bar};
 use crate::pictures::{Picture, Pictures, Wanted};
+use crate::platform;
 use crate::store::Store;
 use crate::theme::*;
 
@@ -87,11 +88,10 @@ impl Bundles {
         if matches!(self.export, Export::Working(_)) {
             return;
         }
-        let home = std::env::home_dir().unwrap_or_default();
         let name = format!("Muse Library {}.muse", bundle::today());
-        let chosen = cx.prompt_for_new_path(&home.join("Documents"), Some(&name));
+        let chosen = platform::ask_where_to_export(&name, cx);
         cx.spawn(async move |this, cx| {
-            if let Ok(Ok(Some(mut to))) = chosen.await {
+            if let Ok(mut to) = chosen.await {
                 if to.extension().is_none() {
                     to.set_extension("muse");
                 }
@@ -210,14 +210,9 @@ impl Bundles {
         if self.busy() {
             return;
         }
-        let chosen = cx.prompt_for_paths(gpui::PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: None,
-        });
+        let chosen = platform::ask_for_library(cx);
         cx.spawn(async move |this, cx| {
-            if let Ok(Ok(Some(mut files))) = chosen.await
+            if let Ok(mut files) = chosen.await
                 && let Some(file) = files.pop()
             {
                 this.update(cx, |this, cx| this.import(file, cx)).ok();

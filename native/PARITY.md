@@ -18,16 +18,19 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 
 - [ ] **APP-01** Opens at 1400 × 900, minimum 900 × 600, standard title bar. S
 - [ ] **APP-02** Closing the window keeps Muse running; clicking the Dock icon opens it again. Quitting stops the AI engine. H
-- [ ] **APP-03** `MUSE_USER_DATA_DIR` moves everything Muse stores, for development copies. T
+- [x] **APP-03** `MUSE_USER_DATA_DIR` moves everything Muse stores, for development copies. T
 - [ ] **APP-04** Always dark. Only system-drawn controls (checkboxes, pop-up menus, number fields) follow the light/dark setting, live (`getTheme`, `onThemeChange`). S
 - [ ] **APP-05** Muse menu: About, Settings… ⌘, · Services · Hide, Hide Others, Show All · Quit. H
 - [ ] **APP-06** File menu: Import Files or Folders… ⌘O · Export Library… · Import Library… · Install Browser Extension… · Update AI Model… · Check for Updates… Each opens its dialog in the window (`onMenuEvent`). H
 - [ ] **APP-07** Edit menu: Undo, Redo, Cut, Copy, Paste, Paste and Match Style, Delete, Select All, Substitutions, Speech; they work in every text field. H
-- [ ] **APP-08** View menu: Actual Size ⌘0, Zoom In ⌘+, Zoom Out ⌘− scale the whole interface; Toggle Full Screen. (Reload and Developer Tools are dropped on purpose.) H
+- [ ] **APP-08** View menu: Actual Size ⌘0, Zoom In ⌘+, Zoom Out ⌘− scale the whole interface, half a step at a time and ten either way (`carried` does this); Toggle Full Screen. (Reload and Developer Tools are dropped on purpose.) H
 - [ ] **APP-09** Window menu: Minimize, Zoom, Bring All to Front. H
 - [ ] **APP-10** Thin 6 px scrollbars in the same greys; hidden where 1.6.0 hides them. S
-- [ ] **APP-11** Interface choices saved by 1.6.0 carry over on first launch: thumbnail height, sidebar width, Boards and Tags collapsed. T
+- [x] **APP-11** Interface choices saved by 1.6.0 carry over on first launch: thumbnail height, sidebar width, Boards and Tags collapsed, and the View menu's zoom, which it kept in `Preferences`. T
 - [ ] **APP-12** New in 2.0: `library.db` is backed up before 2.0 first opens it. T
+- [x] **APP-13** Misspelled words get red dots once they're finished, until the field is left (`spelling`). S
+- [ ] **APP-14** Words set in System Settings › Keyboard › Text Replacements are offered under what's typed, and taken by going on. H
+- [x] **APP-15** What's behind a dialog is blurred, by our copy of GPUI's Mac renderer (`vendor/`). Not blurred: a playing video, what's under the length on a video's card, and the sync and help cards, which hide all but 5% of it. S
 
 ## 2. Library and database (`main/database/`)
 

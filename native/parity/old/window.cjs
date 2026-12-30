@@ -105,6 +105,8 @@ const does = {
     Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, select.options[${n}].value);
     select.dispatchEvent(new Event('change', { bubbles: true }));
   })()`),
+  // Its menu items need to be told which window they're for.
+  zoom: ({ role, times = 1 }) => { for (let n = 0; n < times; n++) byRole(Menu.getApplicationMenu(), role).click({}, window, window.webContents); },
   wait: ({ ms }) => sleep(ms),
   shot: async ({ to }) => {
     const picture = await window.webContents.capturePage();
@@ -130,6 +132,8 @@ function channel(item) {
   return sent;
 }
 
+const byRole = (menu, role) => menu.items.flatMap((item) => (item.role === role ? [item] : item.submenu ? [byRole(item.submenu, role)] : [])).find(Boolean);
+
 app.whenReady().then(async () => {
   while (!(window = BrowserWindow.getAllWindows()[0])) await sleep(20);
   if (window.webContents.isLoading()) await new Promise((go) => window.webContents.once('did-finish-load', go));
@@ -154,5 +158,7 @@ app.whenReady().then(async () => {
       reply({ error: String(e) });
     }
   }
+  window.webContents.session.flushStorageData();
+  await sleep(300);
   app.exit(0);
 });

@@ -3,6 +3,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod assets;
+mod before;
 mod bundles;
 mod choices;
 #[cfg(target_os = "macos")]
@@ -21,6 +22,8 @@ mod moving;
 mod new_board;
 mod pairing;
 mod palette;
+#[cfg(target_os = "macos")]
+mod panels_mac;
 mod parts;
 mod pictures;
 mod platform;
@@ -34,6 +37,8 @@ mod theme;
 mod toasts;
 mod updating;
 mod video;
+#[cfg(target_os = "macos")]
+mod words_mac;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

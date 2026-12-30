@@ -12,7 +12,8 @@ use gpui::{
 };
 use unicode_segmentation::UnicodeSegmentation as _;
 
-use crate::theme::{BLUE_400, GRAY_500, c, ca};
+use crate::platform::{self, Smart};
+use crate::theme::{BLUE_400, GRAY_500, c, ca, srgb};
 
 actions!(
     text,
@@ -53,8 +54,15 @@ actions!(
         PastePlain,
         Delete,
         SelectAll,
+        SmartQuotes,
+        SmartDashes,
+        TextReplacement,
+        StartSpeaking,
     ]
 );
+
+/// How macOS marks a misspelled word.
+const MISSPELLED: u32 = 0xc73935;
 
 pub fn bind(cx: &mut App) {
     let here = Some("Text");
@@ -101,7 +109,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("cmd-x", Cut, here),
         KeyBinding::new("cmd-c", Copy, here),
         KeyBinding::new("cmd-v", Paste, here),
-        KeyBinding::new("cmd-shift-v", PastePlain, here),
+        KeyBinding::new("cmd-alt-shift-v", PastePlain, here),
         KeyBinding::new("cmd-a", SelectAll, here),
     ]);
 }
@@ -152,9 +160,23 @@ pub struct Input {
     undo: Vec<Past>,
     redo: Vec<Past>,
     last: Change,
+    /// Words to draw dots under, while it has the keyboard.
+    misspelled: Vec<Range<usize>>,
+    spelling: Task<()>,
+    /// Going on takes what's been offered, which is these letters and what for.
+    offered: Option<(Range<usize>, String)>,
     cursor_shown: bool,
     blink: Task<()>,
     _watch: Vec<Subscription>,
+}
+
+/// Where a word is after a change elsewhere, unless the change was to the word.
+fn after_change(word: Range<usize>, range: &Range<usize>, by: usize) -> Option<Range<usize>> {
+    if word.end <= range.start {
+        return Some(word);
+    }
+    let moved = |at: usize| at - range.len() + by;
+    (word.start >= range.end).then(|| moved(word.start)..moved(word.end))
 }
 
 impl EventEmitter<Said> for Input {}
@@ -176,6 +198,7 @@ impl Input {
             cx.on_blur(&focus, window, |this, _, cx| {
                 this.blink = Task::ready(());
                 this.selecting = None;
+                this.forget_spelling();
                 cx.emit(Said::Left);
                 cx.notify();
             }),
@@ -199,6 +222,9 @@ impl Input {
             undo: vec![],
             redo: vec![],
             last: Change::Other,
+            misspelled: vec![],
+            spelling: Task::ready(()),
+            offered: None,
             cursor_shown: true,
             blink: Task::ready(()),
             _watch,
@@ -238,6 +264,7 @@ impl Input {
         self.undo.clear();
         self.redo.clear();
         self.last = Change::Other;
+        self.forget_spelling();
         cx.notify();
     }
 
@@ -372,6 +399,32 @@ impl Input {
         self.nearest(point(px(0.), y))..self.nearest(point(px(100_000.), y))
     }
 
+    /// Under each misspelled word, evenly from one end to the other.
+    fn dots(&self, origin: Point<Pixels>, unit: f32) -> Vec<PaintQuad> {
+        let (across, apart) = (2. * unit, 4. * unit);
+        let mut dots = vec![];
+        for word in &self.misspelled {
+            let (from, to) = (self.place(word.start), self.place(word.end));
+            let Some((_, _, line)) = self.rows().filter(|row| row.0 <= word.start).last() else {
+                continue;
+            };
+            let baseline = (self.line_height + line.ascent() - line.descent()) / 2.;
+            let room = f32::from(to.x - from.x) - across;
+            // A word is on one row unless it's longer than that.
+            if room <= 0. {
+                continue;
+            }
+            let gaps = (room / apart).ceil();
+            for n in 0..=gaps as usize {
+                let along = px(room / gaps * n as f32);
+                let at = origin + from + point(along, baseline + px(unit));
+                let dot = Bounds::new(at, size(px(across), px(across)));
+                dots.push(fill(dot, srgb(MISSPELLED)).corner_radii(px(across / 2.)));
+            }
+        }
+        dots
+    }
+
     // MARK: - Moving and selecting
 
     fn go(&mut self, to: usize, cx: &mut Context<Self>) {
@@ -452,12 +505,114 @@ impl Input {
             .collect();
         self.text.replace_range(range.clone(), &with);
         let end = range.start + with.len();
+        self.misspelled = std::mem::take(&mut self.misspelled)
+            .into_iter()
+            .filter_map(|word| after_change(word, &range, with.len()))
+            .collect();
+        // A word is looked at once it's done with.
+        if with.ends_with(|letter: char| !letter.is_alphanumeric() && !"'’".contains(letter)) {
+            self.spell(cx);
+        }
         self.selected = end..end;
         self.backwards = false;
         self.marked = None;
         self.moved(cx);
         self.last = how;
         cx.emit(Said::Changed);
+    }
+
+    // MARK: - Spelling, and what macOS changes
+
+    fn forget_spelling(&mut self) {
+        self.misspelled.clear();
+        self.spelling = Task::ready(());
+        self.offered = None;
+    }
+
+    fn spell(&mut self, cx: &mut Context<Self>) {
+        self.spelling = cx.spawn(async move |this, cx| {
+            // Typing may have gone on by the time it's known.
+            loop {
+                let Ok(text) = this.update(cx, |this, _| this.text.clone()) else {
+                    return;
+                };
+                let Ok(found) = platform::misspelled(&text).await else {
+                    return;
+                };
+                let done = this.update(cx, |this, cx| {
+                    if this.text != text {
+                        return false;
+                    }
+                    let typing = this.cursor();
+                    let words = found.iter().map(|word| this.range_from(word));
+                    this.misspelled = words
+                        .filter(|word| !(word.start..=word.end).contains(&typing))
+                        .collect();
+                    cx.notify();
+                    true
+                });
+                if done.unwrap_or(true) {
+                    return;
+                }
+            }
+        });
+    }
+
+    /// Curls quotes, joins dashes and offers shortcuts' words, as they're switched on.
+    fn substitute(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let at = self.cursor();
+        for found in platform::substitutes(&self.text.clone()).into_iter().rev() {
+            let range = self.range_from(&found.range);
+            if !(range.start..=range.end).contains(&at) {
+                continue;
+            }
+            if !found.offered {
+                self.change(range, &found.with, Change::Other, cx);
+                return;
+            }
+            let from = self.place(range.start);
+            let to = self.place(range.end);
+            let origin = self.bounds.origin - self.scrolled;
+            let over =
+                Bounds::from_corners(origin + from, origin + to + point(px(0.), self.line_height));
+            let meant = (range, self.text.clone());
+            self.offered = Some(meant.clone());
+            let (this, cx) = (cx.weak_entity(), cx.to_async());
+            platform::offer(&found.with, over, window, move |taken| {
+                // It may be in the middle of being typed in.
+                cx.spawn(async move |cx| {
+                    this.update(cx, |this, cx| this.answered(meant, taken, cx))
+                        .ok()
+                })
+                .detach();
+            });
+            return;
+        }
+    }
+
+    /// Puts `taken` where it was offered, if nothing before what's been typed since has changed, and
+    /// that's gone on to another word.
+    fn answered(
+        &mut self,
+        (range, before): (Range<usize>, String),
+        taken: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(taken) = taken else { return };
+        let same = self.text.get(..range.end) == before.get(..range.end);
+        let next = self
+            .text
+            .get(range.end..)
+            .and_then(|rest| rest.chars().next());
+        if !same || next.is_some_and(char::is_alphanumeric) {
+            return;
+        }
+        let cursor = self.cursor();
+        let after = cursor.saturating_sub(range.end);
+        let end = range.start + taken.len();
+        self.change(range, &taken, Change::Other, cx);
+        let to = (end + after).min(self.text.len());
+        self.go(to, cx);
     }
 
     fn erase(&mut self, to: usize, cx: &mut Context<Self>) {
@@ -665,9 +820,10 @@ impl EntityInputHandler for Input {
         &mut self,
         range: Option<Range<usize>>,
         with: &str,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let typed = range.is_none() && self.marked.is_none();
         let range = range
             .map(|range| self.range_from(&range))
             .or(self.marked.clone());
@@ -677,6 +833,12 @@ impl EntityInputHandler for Input {
             Change::Typing,
             cx,
         );
+        if self.offered.take().is_some() {
+            platform::end_offer(window);
+        }
+        if typed {
+            self.substitute(window, cx);
+        }
     }
 
     fn replace_and_mark_text_in_range(
@@ -733,6 +895,7 @@ struct Text(Entity<Input>);
 struct Drawn {
     lines: Vec<WrappedLine>,
     selection: Vec<PaintQuad>,
+    dots: Vec<PaintQuad>,
     cursor: Option<PaintQuad>,
     origin: Point<Pixels>,
 }
@@ -855,6 +1018,11 @@ impl Element for Text {
                     y += line_height;
                 }
             }
+            let dots = if input.focus.is_focused(window) {
+                input.dots(origin, f32::from(window.rem_size()) / 16.)
+            } else {
+                vec![]
+            };
             let blinking =
                 input.focus.is_focused(window) && window.is_window_active() && input.cursor_shown;
             let cursor = (blinking && input.selected.is_empty()).then(|| {
@@ -865,6 +1033,7 @@ impl Element for Text {
             Drawn {
                 lines,
                 selection,
+                dots,
                 cursor,
                 origin,
             }
@@ -897,11 +1066,19 @@ impl Element for Text {
                     .ok();
                 at.y += line.size(line_height).height;
             }
+            for dot in drawn.dots.drain(..) {
+                window.paint_quad(dot);
+            }
             if let Some(cursor) = drawn.cursor.take() {
                 window.paint_quad(cursor);
             }
         });
     }
+}
+
+fn toggle(smart: Smart, cx: &mut App) {
+    platform::toggle_smart(smart);
+    crate::menus::show(cx);
 }
 
 impl Render for Input {
@@ -968,6 +1145,14 @@ impl Render for Input {
             Cut => |this, cx| { this.copy(cx); if !this.selected.is_empty() { this.erase(0, cx) } },
             Paste => |this, cx| this.paste(cx),
             PastePlain => |this, cx| this.paste(cx),
+            SmartQuotes => |_this, cx| toggle(Smart::Quotes, cx),
+            SmartDashes => |_this, cx| toggle(Smart::Dashes, cx),
+            TextReplacement => |_this, cx| toggle(Smart::Replacement, cx),
+            StartSpeaking => |this, cx| match &this.text[this.selected.clone()] {
+                // There's the rest of the window to read.
+                "" => cx.propagate(),
+                text => platform::read_aloud(text),
+            },
             SelectAll => |this, cx| { this.go(0, cx); this.select_to(this.text.len(), cx) },
         )
         .child(Text(cx.entity()))

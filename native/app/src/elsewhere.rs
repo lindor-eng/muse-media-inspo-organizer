@@ -1,12 +1,14 @@
 //! Windows' own pieces, still to be written. Until then the window opens without them.
 
-use std::path::Path;
+use std::ops::Range;
+use std::path::{Path, PathBuf};
 
 use futures::channel::mpsc::{UnboundedReceiver, unbounded};
+use futures::channel::oneshot;
 use gpui::{App, Bounds, Entity, Pixels, Size, Window};
 use muse_core::extension::Browser;
 
-use super::Drag;
+use super::{Drag, Smart, Substitute};
 use crate::store::Store;
 
 pub fn catch_drags(_: &Window) -> UnboundedReceiver<Drag> {
@@ -87,6 +89,74 @@ impl Clip {
 }
 
 pub fn hide_mouse() {}
+
+fn choose_files(folders: bool, cx: &App) -> oneshot::Receiver<Vec<PathBuf>> {
+    let (say, heard) = oneshot::channel();
+    let chosen = cx.prompt_for_paths(gpui::PathPromptOptions {
+        files: true,
+        directories: folders,
+        multiple: folders,
+        prompt: None,
+    });
+    cx.foreground_executor()
+        .spawn(async move {
+            if let Ok(Ok(Some(files))) = chosen.await {
+                say.send(files).ok();
+            }
+        })
+        .detach();
+    heard
+}
+
+pub fn ask_for_files(cx: &App) -> oneshot::Receiver<Vec<PathBuf>> {
+    choose_files(true, cx)
+}
+
+pub fn ask_for_library(cx: &App) -> oneshot::Receiver<Vec<PathBuf>> {
+    choose_files(false, cx)
+}
+
+pub fn ask_where_to_export(name: &str, cx: &App) -> oneshot::Receiver<PathBuf> {
+    let (say, heard) = oneshot::channel();
+    let home = std::env::home_dir().unwrap_or_default();
+    let chosen = cx.prompt_for_new_path(&home, Some(name));
+    cx.foreground_executor()
+        .spawn(async move {
+            if let Ok(Ok(Some(to))) = chosen.await {
+                say.send(to).ok();
+            }
+        })
+        .detach();
+    heard
+}
+
+pub fn misspelled(_: &str) -> oneshot::Receiver<Vec<Range<usize>>> {
+    oneshot::channel().1
+}
+
+pub fn is_smart(_: Smart) -> bool {
+    false
+}
+
+pub fn toggle_smart(_: Smart) {}
+
+pub fn substitutes(_: &str) -> Vec<Substitute> {
+    vec![]
+}
+
+pub fn offer(_: &str, _: Bounds<Pixels>, _: &Window, _: impl FnOnce(Option<String>) + 'static) {}
+
+pub fn end_offer(_: &Window) {}
+
+pub fn show_substitutions() {}
+
+pub fn read_aloud(_: &str) {}
+
+pub fn stop_reading() {}
+
+pub fn is_reading() -> bool {
+    false
+}
 
 pub fn default_browser() -> Option<Browser> {
     None
