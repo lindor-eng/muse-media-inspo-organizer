@@ -1,0 +1,4 @@
+Analyze this image for a designer's reference library and respond in exactly this format, with each field on its own line:
+Alt: [1-2 sentences describing the image for accessibility, under 200 characters. Be specific about subjects, actions, and setting.]
+Description: [3-4 sentences for design search. Name the medium (photo, UI screenshot, poster, illustration, 3D render, mockup). Quote prominent visible text verbatim. Describe typography (serif/sans, weight, size contrast), layout and composition (grid, whitespace, alignment, focal point), color palette with specific hues, lighting, texture, and any era or style influence (e.g. Swiss, brutalist, Y2K, editorial, skeuomorphic).]
+Tags: [8-14 comma-separated keyword tags covering subject, medium, style movement, mood, dominant colors, typography traits, and notable techniques]

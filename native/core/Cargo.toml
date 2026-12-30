@@ -13,11 +13,13 @@ log = "0.4.35"
 percent-encoding = "2"
 rusqlite = { version = "0.44", default-features = false, features = ["backup", "bundled", "cache", "functions"] }
 serde = { version = "1.0.230", features = ["derive"] }
-serde_json = "1"
+# Keys stay in the order written, and numbers are read exactly.
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 sha2 = "0.11"
 sqlite-vec = "=0.1.9"
 tempfile = "3"
-ureq = { version = "3", features = ["brotli"] }
+ureq = { version = "3", features = ["brotli", "json"] }
 url = "2"
 uuid = { version = "1", features = ["v4"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+regex = "1"

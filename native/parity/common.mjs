@@ -15,6 +15,8 @@ export const old = path.join(work, 'library.cjs');
 export const rust = path.join(native, 'target/release/examples/library');
 const started = Date.now();
 export const problems = { count: 0 };
+/** More for each side's environment. */
+export const environment = { old: {}, rust: {} };
 
 export const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf-8' });
 
@@ -50,6 +52,8 @@ function start(command, args, dir, input = '', env = {}) {
       env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', NODE_PATH: path.join(repo, 'node_modules'), MUSE_USER_DATA_DIR: dir, MUSE_REPO: repo, ...env },
     });
     let out = '', err = '';
+    // Whole characters, wherever the pieces are cut.
+    child.stdout.setEncoding('utf-8');
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { err += d; });
     child.on('close', (code) => (code ? fail(new Error(`${path.basename(command)} ${args.join(' ')}: ${err || code}`)) : done(out)));
@@ -60,11 +64,11 @@ export const electron = path.join(repo, 'node_modules/.bin/electron');
 let answers = 0;
 async function ask(what, dir, input) {
   const file = path.join(work, `answer-${++answers}.json`);
-  await run(electron, [old, what], dir, input, { MUSE_OUT: file });
+  await run(electron, [old, what], dir, input, { MUSE_OUT: file, ...environment.old });
   return JSON.parse(fs.readFileSync(file, 'utf-8').replaceAll(dir, 'DIR'));
 }
 export const oldRun = (dir, ops) => ask('run', dir, JSON.stringify(ops));
-export const rustRun = async (dir, ops) => JSON.parse((await run(rust, [dir], dir, JSON.stringify(ops))).replaceAll(dir, 'DIR'));
+export const rustRun = async (dir, ops) => JSON.parse((await run(rust, [dir], dir, JSON.stringify(ops), environment.rust)).replaceAll(dir, 'DIR'));
 export const dump = (dir) => ask('dump', dir);
 
 /** Copies only the library and preferences, sharing the files' blocks. */

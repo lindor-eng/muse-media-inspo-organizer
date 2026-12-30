@@ -71,10 +71,10 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - [ ] **AI-01** `ensureOllamaServer`: uses a running server, else starts the bundled one on 127.0.0.1:11434 with models in `ollama-models`. Overlapping calls share one start; 60 s limit; a stuck server is replaced; stopped on quit. T H
 - [ ] **AI-02** Each start failure gives its reason and message (`shared/ollama-status.ts`); lost executable permissions are repaired. T
 - [ ] **AI-03** `isOllamaServerRunning`, `isModelReady`, `pullModel`, `onPullProgress`. T
-- [ ] **AI-04** Stills: thumbnail at 1024 px, same prompt and options, same reading of the reply including its fallbacks. C
-- [ ] **AI-05** Video: six frames in a 3 × 2 sheet, 1536 px, same prompt. C
-- [ ] **AI-06** Tags and descriptions are written the same way; a refresh never touches tags added by hand or edited titles. T
-- [ ] **AI-07** Embeddings: same composed text, `search_document: ` and `search_query: ` prefixes, unit length, 768 values. `embeddingsHasForImage`. C
+- [~] **AI-04** Stills: thumbnail at 1024 px, same prompt and options, same reading of the reply including its fallbacks. C
+- [~] **AI-05** Video: six frames in a 3 × 2 sheet, 1536 px, same prompt. C
+- [~] **AI-06** Tags and descriptions are written the same way; a refresh never touches tags added by hand or edited titles. T
+- [~] **AI-07** Embeddings: same composed text, `search_document: ` and `search_query: ` prefixes, unit length, 768 values. `embeddingsHasForImage`. C
 - [ ] **AI-08** Queue: one worker, user and background lanes, user first; no duplicates; background work asked for by hand moves up; counts grow while running and reset when empty. T
 - [ ] **AI-09** `onAutotagProgress`, `onEmbeddingProgress`: same events, order and wording. T
 - [ ] **AI-10** `reanalyzeImages`, `reanalyzeAll`, `getAnalyzableCount`. T
@@ -85,13 +85,13 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 
 ## 6. Search, similar images and moodboards (`main/ai/natural-search.ts`, `prompt-color.ts`)
 
-- [ ] **SEA-01** `searchByText`: same results, order and distances; trashed items never use up a place. C
-- [ ] **SEA-02** `getSimilarImages`: same order and percentages for all four lenses. C
-- [ ] **SEA-03** Colors refine: same set and order, including the palette fill-in for the open image. C
-- [ ] **SEA-04** Fallback ranking when the vector search returns nothing, and for images with no embedding. C
-- [ ] **SEA-05** `searchForMoodboard`: brief parsing, example captions, themes taking turns, exclusions, colour words, near-duplicate removal and board selection. Compared with the same recorded AI replies on both sides. C
-- [ ] **SEA-06** High accuracy: at most 20 visual checks, a failed check keeps the image, replacements checked too. C
-- [ ] **SEA-07** `onMoodboardProgress`: analyzing, scanning, verifying n/total. T
+- [~] **SEA-01** `searchByText`: same results, order and distances; trashed items never use up a place. C
+- [~] **SEA-02** `getSimilarImages`: same order and percentages for all four lenses. C
+- [~] **SEA-03** Colors refine: same set and order, including the palette fill-in for the open image. C
+- [~] **SEA-04** Fallback ranking when the vector search returns nothing, and for images with no embedding. C
+- [~] **SEA-05** `searchForMoodboard`: brief parsing, example captions, themes taking turns, exclusions, colour words, near-duplicate removal and board selection. Compared with the same recorded AI replies on both sides. C
+- [~] **SEA-06** High accuracy: at most 20 visual checks, a failed check keeps the image, replacements checked too. C
+- [~] **SEA-07** `onMoodboardProgress`: analyzing, scanning, verifying n/total. T
 
 ## 7. Export, import and drag-out (`main/library-export.ts`, `library-import.ts`, `drag-out.ts`)
 

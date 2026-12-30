@@ -34,6 +34,46 @@ pub fn ring_steps(a: usize, b: usize) -> usize {
     a.abs_diff(b).min(HUE_BINS - a.abs_diff(b))
 }
 
+/// The leading hues of a picture, as `(bin, share of the picture)`.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Hues {
+    pub first: Option<(usize, f64)>,
+    pub second: Option<(usize, f64)>,
+}
+
+/// How strong the first of a pair of hues has to be.
+const PAIR_FIRST: f64 = 0.17;
+
+impl Hues {
+    /// Both hues, if there are clearly two.
+    fn pair(&self, second_share: f64) -> Option<(usize, usize)> {
+        let ((a, first), (b, second)) = (self.first?, self.second?);
+        let clear = first >= PAIR_FIRST && second >= second_share;
+        (clear && ring_steps(a, b) >= SECOND_STEPS).then_some((a, b))
+    }
+
+    /// What to multiply a likeness of palettes by for how well the hues agree.
+    pub fn agreement(&self, other: &Self) -> f64 {
+        const SURE: f64 = 0.3;
+        if self.pair(0.036).is_some() && other.pair(0.036).is_some() {
+            let (Some((a, b)), Some((c, d))) = (self.pair(SECOND_SHARE), other.pair(SECOND_SHARE))
+            else {
+                return 1.0;
+            };
+            let apart =
+                (ring_steps(a, c) + ring_steps(b, d)).min(ring_steps(a, d) + ring_steps(b, c));
+            return 1.0 + 0.158 * (1.0 - (apart as f64 / 16.0).min(1.0)).max(0.0);
+        }
+        match (self.first, other.first) {
+            (Some((a, x)), Some((b, y))) if x >= SURE && y >= SURE => {
+                let apart = ring_steps(a, b) as f64 / (HUE_BINS as f64 / 2.0);
+                0.72 + 0.28 * (1.0 - apart)
+            }
+            _ => 1.0,
+        }
+    }
+}
+
 fn hue(r: u8, g: u8, b: u8) -> Option<f64> {
     let (max, min) = (r.max(g).max(b), r.min(g).min(b));
     if max - min < 4 {

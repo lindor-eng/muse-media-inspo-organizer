@@ -9,6 +9,9 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
+use muse_core::ai::ollama::Ollama;
+use muse_core::ai::search::{self, BoardStage, Match, NoneSimilar};
+use muse_core::ai::{embeddings, tagging};
 use muse_core::db::{self, folders, images, similarity, tags};
 use muse_core::import::{Imported, Importer, Outcome, Progress, Totals};
 use muse_core::preferences::{PreferencesFile, UpdateCheck};
@@ -89,6 +92,17 @@ fn imported(result: &Imported) -> Value {
         Outcome::Failed(why) => out["error"] = why.clone().into(),
     }
     out
+}
+
+fn found(matches: &[Match]) -> Value {
+    matches
+        .iter()
+        .map(|m| json!({ "image_id": m.id, "distance": 1.0 - m.cosine }))
+        .collect()
+}
+
+fn ollama() -> Ollama {
+    Ollama::new(std::env::var("MUSE_OLLAMA").unwrap_or_else(|_| "http://127.0.0.1:1".into()))
 }
 
 fn sha256(bytes: &[u8]) -> String {
@@ -253,6 +267,72 @@ fn run(
             )?;
             Ok(imported(&result))
         }
+        "ai:describe" => {
+            tagging::describe(db, &ollama(), id, second.as_bool().unwrap_or(false));
+            Ok(Value::Null)
+        }
+        "ai:index" => give(search::index(
+            db,
+            &ollama(),
+            id,
+            Path::new(second.as_str().unwrap_or_default()),
+        )?),
+        "ai:search" => {
+            let limit = second.as_u64().unwrap_or(20) as usize;
+            Ok(found(&search::by_text(
+                db,
+                &ollama(),
+                id,
+                limit,
+                args[2].as_bool() == Some(true),
+            )?))
+        }
+        "ai:moodboard" => {
+            let mut stages = Vec::new();
+            let look = args[2].as_bool() == Some(true);
+            let limit = second.as_u64().unwrap_or(24) as usize;
+            let board = search::moodboard(db, &ollama(), id, limit, look, |stage| {
+                stages.push(match stage {
+                    BoardStage::Analyzing => json!(["analyzing", null, null]),
+                    BoardStage::Searching => json!(["searching", null, null]),
+                    BoardStage::Verifying { current, total } => {
+                        json!(["verifying", current, total])
+                    }
+                });
+            })?;
+            Ok(json!({ "found": found(&board), "stages": stages }))
+        }
+        "ai:similar" => {
+            let similar = search::similar(db, &ollama(), id, second.as_bool() == Some(true))?;
+            let hint = similar.none.map(|none| match none {
+                NoneSimilar::OllamaUnavailable => "ollama_unavailable",
+                NoneSimilar::EmbeddingFailed => "embedding_failed",
+                NoneSimilar::NothingToCompare => "needs_other_indexed_images",
+                NoneSimilar::BelowThreshold => "similarity_below_threshold",
+            });
+            let meta = similar.about.map(|a| {
+                json!([
+                    a.had_embedding,
+                    a.others,
+                    a.prefs.floor,
+                    a.prefs.min_cosine(),
+                    a.prefs.max_results,
+                    a.by_color
+                ])
+            });
+            let matches: Vec<_> = similar
+                .matches
+                .iter()
+                .map(|(i, s)| json!([i.id, s]))
+                .collect();
+            Ok(json!({ "matches": matches, "hint": hint, "meta": meta }))
+        }
+        "ai:upgrade" => {
+            let mut last = Value::Null;
+            let done = embeddings::upgrade(db, &ollama(), |n, total| last = json!([n, total]))?;
+            Ok(json!({ "done": done, "last": last }))
+        }
+        "ai:outdated" => give(tagging::outdated(db)?),
         "status" => {
             let n = |key: &str| first[key].as_u64().unwrap_or(0) as usize;
             let progress = match first["phase"].as_str() {

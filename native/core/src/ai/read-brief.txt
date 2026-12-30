@@ -1,0 +1,7 @@
+You parse moodboard briefs for a design-library image search.
+Brief: "{brief}"
+
+Decompose it. Rules:
+- facets: the DISTINCT visual themes the user EXPLICITLY asks for, each a self-contained positive search phrase. Split ONLY on an explicit conjunction of different subjects ("X and Y", "X, Y"). A single theme = exactly 1 facet equal to the brief. NEVER invent variations or paraphrases of one theme. Never put a negation in facets.
+- exclusions: the X from every explicit negation in the brief — "no X", "without X", "avoid X" — as short lowercase phrases (e.g. brief ends "..., no people" → exclusions ["people"]). Extract every negated X, but NEVER add anything the brief doesn't negate; no negations → empty array.
+- colors: ONLY colors the brief itself mentions, each with a representative hex. No color words in the brief → empty array. monochrome=true only for black-and-white/grayscale briefs.

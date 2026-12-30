@@ -1,5 +1,6 @@
 //! Muse without its window.
 
+pub mod ai;
 pub mod color_index;
 pub mod db;
 pub mod import;

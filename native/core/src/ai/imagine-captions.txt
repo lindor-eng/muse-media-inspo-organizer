@@ -1,0 +1,6 @@
+You write alt-text captions for images in a design library.
+A user is building a moodboard described as: "{brief}"
+
+Write {count} captions, each describing a DIFFERENT image that would fit this moodboard perfectly. Write in plain alt-text style: 1-2 sentences naming concrete subjects, setting, colors, and lighting. No preamble.
+
+Respond with exactly {count} lines, numbered like "1. ..."

@@ -13,12 +13,21 @@ import { initDatabase } from '../../../src/main/database/connection';
 import { loadSimilarityPrefs, saveSimilarityPrefs } from '../../../src/main/database/similarity-prefs';
 import { extractAndStoreColors } from '../../../src/main/color-extractor';
 import { importFiles, importFromBuffer, importFromUrl } from '../../../src/main/importer';
+import { autoTagImage, CAPTIONS_VERSION } from '../../../src/main/ai/auto-tagger';
+import { imagesNeedingCaptionUpgrade } from '../../../src/main/ai/caption-sweep';
+import { upgradeEmbeddingIndexIfNeeded } from '../../../src/main/ai/embeddings';
+import { findSimilarImagesWithPreviews, generateAndStoreEmbedding, searchByText, searchForMoodboard } from '../../../src/main/ai/natural-search';
 import { registerIpcHandlers } from '../../../src/main/ipc-handlers';
 import { getPreferences, setPreferences } from '../../../src/main/preferences';
 import { buildContactSheet, probeDurationMs } from '../../../src/main/video';
 import { describeImportStatus } from '../../../src/shared/import-status';
 import { formatDuration } from '../../../src/shared/media-type';
 import { claimDeviceIdentity, markImageChanged } from '../../../src/main/sync/schema';
+
+// Its Ollama is always at one address; send what's meant for that to the stand-in.
+const realFetch = globalThis.fetch;
+globalThis.fetch = ((url: string, init?: RequestInit) =>
+  realFetch(/^http:\/\/(127\.0\.0\.1|localhost):\d+\/api\//.test(String(url)) ? String(url).replace(/^http:\/\/[^/]+/, process.env.MUSE_OLLAMA ?? 'http://127.0.0.1:1') : url, init)) as typeof fetch;
 
 type Handler = (event: unknown, ...args: never[]) => unknown;
 
@@ -53,6 +62,20 @@ function handlers(db: Database.Database): Map<string, Handler> {
   });
   add('import:address', (url: string, folder: string | null) => importFromUrl(db, url, folder));
   add('import:bytes', (base64: string, filename: string, folder: string | null) => importFromBuffer(db, Buffer.from(base64, 'base64'), filename, folder));
+  add('ai:describe', async (id: string, refresh: boolean) => { await autoTagImage(db, id, { refresh }); return null; });
+  add('ai:index', (id: string, file: string) => generateAndStoreEmbedding(db, id, file));
+  add('ai:search', (query: string, limit: number, floor: boolean) => searchByText(db, query, limit, { applySimilarityFloor: floor }));
+  add('ai:moodboard', async (prompt: string, limit: number, look: boolean) => {
+    const stages: unknown[] = [];
+    const found = await searchForMoodboard(db, prompt, limit, { visionRerank: look, onProgress: (p) => stages.push([p.stage, p.current ?? null, p.total ?? null]) });
+    return { found, stages };
+  });
+  add('ai:similar', async (id: string, colors: boolean) => {
+    const { matches, emptyHint, meta } = await findSimilarImagesWithPreviews(db, id, { refineModes: colors ? ['colors'] : [] });
+    return { matches: matches.map((m) => [m.image.id, m.similarity]), hint: emptyHint ?? null, meta: meta ? [meta.sourceHadEmbeddingBefore, meta.peerCandidatesWithEmbedding, meta.similarityFloor, meta.minCosine, meta.maxResultsRequested, Boolean(meta.refineModesApplied)] : null };
+  });
+  add('ai:upgrade', async () => { let last: unknown = null; const done = await upgradeEmbeddingIndexIfNeeded(db, (c, t) => { last = [c, t]; }); return { done: done && [done.reembedded, done.total], last }; });
+  add('ai:outdated', () => imagesNeedingCaptionUpgrade(db, CAPTIONS_VERSION));
   add('status', (status) => describeImportStatus(status));
   add('duration', (ms: number | null) => formatDuration(ms));
   add('video:length', (file: string) => probeDurationMs(file));
@@ -98,6 +121,7 @@ function fillLibrary(db: Database.Database): void {
   const random = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
   const pick = <T,>(from: T[]) => from[Math.floor(random() * from.length)];
   const words = ['poster', 'Poster', 'type', 'colour', 'grid', 'neon', 'über', 'Zine', 'brutalism', '東京', 'layout', '3d', 'café', 'map', 'ui'];
+  const pictures: string[] = JSON.parse(process.env.MUSE_PICTURES ?? '[]');
   const boards = ['Posters', 'Type', 'Site ideas', 'ideas', 'Empty', 'Deep', 'Deeper'];
   db.transaction(() => {
     boards.forEach((name, i) => db.prepare('INSERT INTO folders (id, name, parent_id, sort_order, color, created_at) VALUES (?, ?, ?, ?, ?, ?)')
@@ -110,7 +134,7 @@ function fillLibrary(db: Database.Database): void {
       const when = `2026-08-${10 + Math.floor(i / 60)} 12:00:0${Math.floor(random() * 2)}`;
       db.prepare(`INSERT INTO images (id, filename, original_path, thumbnail_path, title, notes, alt_text, source_url, rating, width, height, file_size, file_type, hash, is_trashed, trashed_at, folder_id, created_at, updated_at, imported_at, file_created_at, duration_ms, captions_version, phash, indexed_chromatic, indexed_hue_bucket, indexed_hue_strength)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
-        id, `${id}.${type}`, path.join(dir, 'originals', `${id}.${type}`), random() < 0.05 ? null : `/thumbnails/${id}.webp`, random() < 0.1 ? '' : `Picture ${pick(words)}`,
+        id, `${id}.${type}`, path.join(dir, 'originals', `${id}.${type}`), random() < 0.05 ? null : pictures.length ? pictures[i % pictures.length] : `/thumbnails/${id}.webp`, random() < 0.1 ? '' : `Picture ${pick(words)}`,
         random() < 0.5 ? '' : `Notes on ${pick(words)}`, random() < 0.1 ? '' : `A ${pick(words)}`, '', Math.floor(random() * 6), 100 + i, 300 + (i % 2), i * 1000, type, `hash${i}`,
         trashed, trashed ? when : null, random() < 0.4 ? pick(['b0', 'b1', 'b2', 'b3', 'b5', 'b6']) : null, when, when, when, random() < 0.5 ? null : '2025-01-02T03:04:05.678Z',
         type === 'mp4' ? 1234 + i : null, 1 + (i % 2), i % 3 ? Buffer.from([i & 255, 1, 2, 3, 4, 5, 6, 255]) : null, i % 2, i % 12, random());
