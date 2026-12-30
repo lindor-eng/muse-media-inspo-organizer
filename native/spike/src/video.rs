@@ -7,7 +7,9 @@ use std::{path::PathBuf, time::Instant};
 
 pub struct Player {
     clip: Clip,
-    started: Instant,
+    opened: Instant,
+    /// When the first picture appeared.
+    shown: Option<Instant>,
     /// With MUSE_SPIKE_BENCH set, runs through the checks and quits.
     checks: Option<usize>,
 }
@@ -16,16 +18,31 @@ impl Player {
     pub fn new(path: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self {
             clip: Clip::new(&path, window, cx),
-            started: Instant::now(),
+            opened: Instant::now(),
+            shown: None,
             checks: std::env::var_os("MUSE_SPIKE_BENCH").map(|_| 0),
         }
     }
 
     fn run_checks(&mut self, cx: &mut Context<Self>) {
-        let Some(step) = self.checks else { return };
         let clip = &self.clip;
+        if self.shown.is_none() && clip.showing() {
+            println!(
+                "first picture after {:.2} s",
+                self.opened.elapsed().as_secs_f32()
+            );
+            self.shown = Some(Instant::now());
+        }
+        let Some(step) = self.checks else { return };
+        let Some(shown) = self.shown else {
+            if self.opened.elapsed().as_secs() > 20 {
+                println!("no picture in 20 s: {}", clip.report());
+                std::process::exit(1);
+            }
+            return;
+        };
         let (t, at, of) = (
-            self.started.elapsed().as_secs_f32(),
+            shown.elapsed().as_secs_f32(),
             clip.position(),
             clip.duration(),
         );
@@ -52,12 +69,17 @@ impl Player {
                     "past the end: at {at:.2}, playing {} (looped if near the start)",
                     clip.playing()
                 );
-                println!("{}", clip.report());
                 cx.quit();
             }
             _ => return,
         }
         self.checks = Some(step + 1);
+    }
+}
+
+impl Drop for Player {
+    fn drop(&mut self) {
+        println!("{}", self.clip.report());
     }
 }
 

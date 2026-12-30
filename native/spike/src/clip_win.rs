@@ -17,7 +17,10 @@ use windows::{
         Graphics::{
             Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP},
             Direct3D11::*,
-            Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC},
+            Dxgi::{
+                Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC},
+                IDXGIDevice,
+            },
         },
         Media::{MediaFoundation::*, timeBeginPeriod, timeEndPeriod},
         System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx},
@@ -46,7 +49,8 @@ struct State {
     frames: u32,
     copying: Duration,
     slowest: Duration,
-    software: bool,
+    /// The graphics card that decodes.
+    adapter: String,
 }
 
 pub struct Clip {
@@ -161,13 +165,13 @@ impl Clip {
             return format!("the clip failed: {error}");
         }
         format!(
-            "{} frames of {}x{}, {:.1} ms each to fetch, slowest {:.1}, {}",
+            "{} frames of {}x{}, {:.1} ms each to fetch, slowest {:.1}, on {}",
             s.frames,
             s.size.0,
             s.size.1,
             s.copying.as_secs_f64() * 1000. / s.frames.max(1) as f64,
             s.slowest.as_secs_f64() * 1000.,
-            if s.software { "no GPU" } else { "on the GPU" },
+            s.adapter,
         )
     }
 }
@@ -255,7 +259,7 @@ impl Target {
     }
 }
 
-fn device() -> Result<(ID3D11Device, ID3D11DeviceContext, bool)> {
+fn device() -> Result<(ID3D11Device, ID3D11DeviceContext)> {
     let video = D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT;
     let make = |kind, flags| {
         let (mut device, mut context) = (None, None);
@@ -275,12 +279,9 @@ fn device() -> Result<(ID3D11Device, ID3D11DeviceContext, bool)> {
         }
         Ok((device.expect("made above"), context.expect("made above")))
     };
-    match make(D3D_DRIVER_TYPE_HARDWARE, video) {
-        Ok((device, context)) => Ok((device, context, false)),
-        // No GPU, as in a virtual machine: Windows draws in software.
-        Err(_) => make(D3D_DRIVER_TYPE_WARP, D3D11_CREATE_DEVICE_BGRA_SUPPORT)
-            .map(|(device, context)| (device, context, true)),
-    }
+    // Without a usable GPU, as in a virtual machine, Windows draws in software.
+    make(D3D_DRIVER_TYPE_HARDWARE, video)
+        .or_else(|_| make(D3D_DRIVER_TYPE_WARP, D3D11_CREATE_DEVICE_BGRA_SUPPORT))
 }
 
 /// `video` made to fit in `most`, never larger than it is.
@@ -305,8 +306,11 @@ fn play(path: PathBuf, shared: &Mutex<State>, commands: mpsc::Receiver<Command>)
         // The wait below is 4 ms; Windows' default clock would stretch it to 16.
         timeBeginPeriod(1);
 
-        let (device, context, software) = device()?;
-        shared.lock().unwrap().software = software;
+        let (device, context) = device()?;
+        let adapter = device.cast::<IDXGIDevice>()?.GetAdapter()?.GetDesc()?;
+        shared.lock().unwrap().adapter = String::from_utf16_lossy(&adapter.Description)
+            .trim_end_matches('\0')
+            .into();
         let _ = device
             .cast::<ID3D11Multithread>()?
             .SetMultithreadProtected(true);

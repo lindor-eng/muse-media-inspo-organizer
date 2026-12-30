@@ -31,24 +31,39 @@ jobs:
           path: |
             ~/.cargo/registry
             native/target
-          key: windows-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('native/Cargo.lock') }}
+          key: windows-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('native/Cargo.lock', 'native/.cargo/config.toml') }}
       - run: cargo build --release --locked
       - run: cargo test --release --locked
+      - name: Gather the test app
+        run: |
+          $app = New-Item -ItemType Directory "$env:RUNNER_TEMP/muse-test"
+          Copy-Item target/release/muse-spike.exe, spike/windows/*.cmd, spike/tests/red-then-blue.mp4 $app
+          $pictures = New-Item -ItemType Directory "$app/pictures"
+          Add-Type -AssemblyName System.Drawing
+          $random = [System.Random]::new(1)
+          function Colour { [System.Drawing.Color]::FromArgb($random.Next(256), $random.Next(256), $random.Next(256)) }
+          foreach ($n in 1..60) {
+            $picture = [System.Drawing.Bitmap]::new($random.Next(260, 860), 480)
+            $canvas = [System.Drawing.Graphics]::FromImage($picture)
+            $canvas.Clear((Colour))
+            foreach ($shape in 1..40) {
+              $brush = [System.Drawing.SolidBrush]::new((Colour))
+              $canvas.FillEllipse($brush, $random.Next(-80, 800), $random.Next(-80, 460), $random.Next(20, 240), $random.Next(20, 240))
+            }
+            $picture.Save("$pictures/$n.jpg", [System.Drawing.Imaging.ImageFormat]::Jpeg)
+          }
       # GitHub's machines have no GPU, so these show that the app runs there, not how fast it is.
       - name: Run the grid and the video
         timeout-minutes: 3
-        shell: pwsh
         run: |
-          Add-Type -AssemblyName System.Drawing
-          $thumbs = New-Item -ItemType Directory "$env:RUNNER_TEMP/thumbs"
-          foreach ($n in 1..12) {
-            $picture = [System.Drawing.Bitmap]::new(200 + 30 * $n, 300)
-            $canvas = [System.Drawing.Graphics]::FromImage($picture)
-            $canvas.Clear([System.Drawing.Color]::FromArgb(20 * $n, 120, 255 - 20 * $n))
-            $picture.Save("$thumbs/$n.png")
-          }
           $env:MUSE_SPIKE_BENCH = 6
-          foreach ($run in @(@("grid", "$thumbs"), @("video", "spike/tests/red-then-blue.mp4"))) {
-            target/release/muse-spike.exe @run
+          Set-Location "$env:RUNNER_TEMP/muse-test"
+          foreach ($run in @(@("grid", "pictures"), @("video", "red-then-blue.mp4"))) {
+            ./muse-spike.exe @run
             if ($LASTEXITCODE) { throw "$($run[0]) exited with $LASTEXITCODE" }
           }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: muse-test-windows
+          path: ${{ runner.temp }}/muse-test
+          retention-days: 30
