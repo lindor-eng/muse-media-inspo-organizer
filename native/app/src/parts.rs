@@ -1,12 +1,13 @@
 //! Pieces several parts of the window share.
 
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{
-    Anchor, AnyElement, App, Bounds, Context, Div, ElementId, Entity, FocusHandle, KeyDownEvent,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollHandle,
-    SharedString, Stateful, Window, anchored, canvas, deferred, div, point, prelude::*, px,
+    Anchor, AnyElement, App, Bounds, Context, Div, ElementId, Entity, EntityId, FocusHandle,
+    Global, HitboxBehavior, KeyDownEvent, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, Pixels, Point, ScrollHandle, SharedString, Stateful, Window, anchored, canvas,
+    deferred, div, point, prelude::*, px,
 };
 
 use crate::input::Input;
@@ -55,15 +56,24 @@ pub fn scrollbar(
     let over = window.use_keyed_state(name("over"), cx, |_, _| false);
     let view = window.current_view();
     let watch = handle.clone();
+    let keyed = handle.clone();
     let bar = div().absolute().top_0().right_0().h_full().w(r(BAR)).child(
         // Whether it fits is only known once it's laid out.
         canvas(
-            move |_, _, cx| {
+            move |_, window, cx| {
                 if (watch.max_offset().y > px(0.5)) != drawn {
                     cx.defer(move |cx| cx.notify(view));
                 }
+                window.insert_hitbox(watch.bounds(), HitboxBehavior::Normal)
             },
-            |_, _, _, _| {},
+            move |_, room, window, _| {
+                window.on_mouse_event(move |_: &MouseDownEvent, phase, window, cx| {
+                    if phase.capture() {
+                        let pressed = room.is_hovered(window);
+                        Keyed::pressed(id, &keyed, view, pressed, cx);
+                    }
+                });
+            },
         ),
     );
     if !drawn {
@@ -145,6 +155,81 @@ pub fn scrollbar(
                 },
             ))
         })
+}
+
+/// What the keys scroll: whatever was last clicked in, as in a browser.
+#[derive(Default)]
+struct Keyed {
+    room: Option<(&'static str, ScrollHandle, EntityId)>,
+    /// From where to where, and since when.
+    going: Option<(Pixels, Pixels, Instant)>,
+}
+impl Global for Keyed {}
+
+impl Keyed {
+    fn pressed(
+        id: &'static str,
+        handle: &ScrollHandle,
+        view: EntityId,
+        inside: bool,
+        cx: &mut App,
+    ) {
+        let keyed = cx.default_global::<Self>();
+        keyed.going = None;
+        let ours = keyed.room.as_ref().is_some_and(|(was, ..)| *was == id);
+        if inside {
+            keyed.room = Some((id, handle.clone(), view));
+        } else if ours {
+            keyed.room = None;
+        }
+    }
+}
+
+/// Scrolls as a browser does for this key. Gives whether it's one that scrolls.
+pub fn scroll_by_key(pressed: &Keystroke, window: &mut Window, cx: &mut App) -> bool {
+    let keyed = cx.default_global::<Keyed>();
+    let Some((_, handle, _)) = &keyed.room else {
+        return false;
+    };
+    let (tall, most) = (handle.bounds().size.height, handle.max_offset().y);
+    let line = px(40.) * (f32::from(window.rem_size()) / 16.);
+    let page = (tall * 0.875).max(tall - line / 2.);
+    let now = -handle.offset().y;
+    let to = keyed.going.map_or(now, |(_, to, _)| to);
+    let to = match pressed.key.as_str() {
+        "up" => to - line,
+        "down" => to + line,
+        "pageup" => to - page,
+        "space" if pressed.modifiers.shift => to - page,
+        "pagedown" | "space" => to + page,
+        "home" => px(0.),
+        "end" => most,
+        _ => return false,
+    };
+    let moving = keyed.going.is_some();
+    keyed.going = Some((now, to.clamp(px(0.), most), Instant::now()));
+    if !moving {
+        keep_scrolling(window, cx);
+    }
+    true
+}
+
+fn keep_scrolling(window: &mut Window, cx: &mut App) {
+    const TIME: Duration = Duration::from_millis(150);
+    let keyed = cx.default_global::<Keyed>();
+    let (Some((_, handle, view)), Some((from, to, since))) = (&keyed.room, keyed.going) else {
+        return;
+    };
+    let part = (since.elapsed().as_secs_f32() / TIME.as_secs_f32()).min(1.);
+    let at = from + (to - from) * gpui::ease_in_out(part);
+    handle.set_offset(point(handle.offset().x, -at));
+    let view = *view;
+    if part >= 1. {
+        keyed.going = None;
+    } else {
+        window.on_next_frame(keep_scrolling);
+    }
+    cx.notify(view);
 }
 
 /// Follows the mouse anywhere in the window until its button is let go.
@@ -248,6 +333,7 @@ pub fn slider_then(
         .items_center()
         .cursor_pointer()
         .track_focus(&focus)
+        .key_context("Slider")
         .on_key_down(move |event: &KeyDownEvent, window, cx| {
             let by = match event.keystroke.key.as_str() {
                 "left" | "down" => -range.step,
@@ -262,9 +348,11 @@ pub fn slider_then(
             move |_, window, cx| let_go(window, cx)
         })
         .on_mouse_down(MouseButton::Left, {
-            let (state, to) = (state.clone(), to.clone());
+            let (state, to, focus) = (state.clone(), to.clone(), focus.clone());
             move |event, window, cx| {
+                // Which would have given it the keyboard, and taken it from whatever had it.
                 cx.stop_propagation();
+                window.focus(&focus, cx);
                 state.update(cx, |state, cx| {
                     state.held = true;
                     cx.notify();

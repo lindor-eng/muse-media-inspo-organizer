@@ -8,6 +8,7 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
 use muse_core::ai::ollama::Ollama;
@@ -84,15 +85,17 @@ fn side(side: &Side) -> Value {
     json!([side.title, side.board, side.tags, side.is_trashed, picture])
 }
 
-fn dated(seconds: f64) -> Value {
-    let now = std::time::UNIX_EPOCH
-        .elapsed()
-        .unwrap_or_default()
-        .as_secs_f64();
-    if seconds > now - 5.0 {
+fn since_1970(at: SystemTime) -> f64 {
+    at.duration_since(UNIX_EPOCH)
+        .map_or_else(|e| -e.duration().as_secs_f64(), |d| d.as_secs_f64())
+}
+
+/// `from` is when what's being dated began.
+fn dated(at: SystemTime, from: SystemTime) -> Value {
+    if at >= from {
         json!("just now")
     } else {
-        json!((seconds * 1000.0).round())
+        json!((since_1970(at) * 1000.0).round())
     }
 }
 
@@ -586,6 +589,7 @@ impl Rust {
             "test:sql" => give(db.execute_batch(id)?),
 
             "drag" => {
+                let from = SystemTime::now();
                 let ids: Vec<String> = serde_json::from_value(first.clone())?;
                 let mut images = Vec::new();
                 for id in ids {
@@ -598,17 +602,12 @@ impl Rust {
                 };
                 let mut about = Vec::new();
                 for file in &files {
-                    let modified = file
-                        .metadata()?
-                        .modified()?
-                        .duration_since(std::time::UNIX_EPOCH);
-                    let modified =
-                        modified.map_or_else(|e| -e.duration().as_secs_f64(), |d| d.as_secs_f64());
+                    let modified = file.metadata()?.modified()?;
                     let name = file.file_name().unwrap_or_default().to_string_lossy();
                     about.push(json!([
                         name,
                         sha256(&std::fs::read(file)?),
-                        dated(modified)
+                        dated(modified, from)
                     ]));
                 }
                 Ok(

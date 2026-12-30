@@ -179,13 +179,14 @@ function handlers(db: Database.Database): Map<string, Handler> {
   add('test:sql', (sql: string) => { db.exec(sql); return null; });
 
   const hash = (bytes: Buffer) => crypto.createHash('sha256').update(bytes).digest('hex');
-  const dated = (ms: number) => (ms > Date.now() - 5000 ? 'just now' : Math.round(ms));
+  const dated = (ms: number, from: number) => (ms >= from ? 'just now' : Math.round(ms));
   add('drag', async (ids: string[]) => {
+    const from = Date.now();
     let drag: { files: string[]; icon: { png: Buffer } } | null = null;
     await startDragOut({ startDrag: (item: never) => { drag = item; } } as never, ids.map((id) => all.get('images:getById')!(null, id as never)).filter(Boolean) as never);
     if (!drag) return null;
     const { files, icon } = drag as { files: string[]; icon: { png: Buffer } };
-    return { files, picture: hash(icon.png), about: files.map((f) => [path.basename(f), hash(fs.readFileSync(f)), dated(fs.statSync(f).mtimeMs)]) };
+    return { files, picture: hash(icon.png), about: files.map((f) => [path.basename(f), hash(fs.readFileSync(f)), dated(fs.statSync(f).mtimeMs, from)]) };
   });
   add('drag:holds', (file: string) => isStagedDragPath(file));
   add('drag:clear', () => { clearDragStaging(); return null; });

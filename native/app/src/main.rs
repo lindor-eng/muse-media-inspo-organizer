@@ -12,6 +12,8 @@ mod details;
 mod dialogs;
 #[cfg(feature = "driver")]
 mod driver;
+#[cfg(all(feature = "driver", target_os = "macos"))]
+mod driver_mac;
 mod extension;
 mod focus;
 mod grid;
@@ -139,6 +141,12 @@ impl Global for Open {}
 pub fn hidden_window(cx: &App) -> impl FnOnce() -> Option<AnyWindowHandle> + use<> {
     let window = cx.global::<Open>().window.filter(|_| driven());
     move || window.map(Into::into)
+}
+
+#[cfg(all(feature = "driver", target_os = "macos"))]
+pub fn shown_window(cx: &mut App) -> Option<WindowHandle<Shell>> {
+    let window = cx.global::<Open>().window?;
+    window.update(cx, |_, _, _| window).ok()
 }
 
 /// Opens the window as it is when Muse starts, unless there already is one.

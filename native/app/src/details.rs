@@ -357,6 +357,8 @@ impl Details {
         let rows = rows.into_iter().enumerate().map(|(n, name)| {
             div()
                 .id(("suggested", n))
+                // 1.6.0's are buttons, which sit in lines of text a little taller than they are.
+                .mt(r(1.))
                 .px(r(8.))
                 .py(r(4.))
                 .xs()

@@ -4,12 +4,15 @@
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import path from 'node:path';
 import readline from 'node:readline';
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import { bundle, copy, dump, electron, environment, idsIn, native, old, problems, repo, report, rust, rustRun, withoutOurs, work } from './common.mjs';
+import { bundle, copy, differences, dump, electron, environment, idsIn, native, old, problems, repo, report, rust, rustRun, withoutOurs, work } from './common.mjs';
 import { change, number, serve, until, words, world } from './model.mjs';
+import { drop, make } from './files.mjs';
 import { scenes } from './scenes.mjs';
 
 const require = createRequire(path.join(repo, 'package.json'));
@@ -27,7 +30,7 @@ async function buildOld() {
   const hidden = {
     name: 'hidden',
     transform: (code, id) => (id.includes('/src/main/')
-      ? code.replace('CAPTURE_PORT = 47821', 'CAPTURE_PORT = 1').replace('OLLAMA_PORT = 11434', 'OLLAMA_PORT = Number(process.env.MUSE_OLLAMA_PORT)')
+      ? code.replace('CAPTURE_PORT = 47821', 'CAPTURE_PORT = Number(process.env.MUSE_PORT ?? 1)').replace('OLLAMA_PORT = 11434', 'OLLAMA_PORT = Number(process.env.MUSE_OLLAMA_PORT)')
         .replace("titleBarStyle: 'default',", "titleBarStyle: 'default', show: false, paintWhenInitiallyHidden: true,")
         .replace(/const LATEST_RELEASE_URL\s*=\s*[^;]+;/, 'const LATEST_RELEASE_URL = process.env.MUSE_RELEASES;')
         // Installing would ask whoever is here for their password.
@@ -49,6 +52,7 @@ async function buildOld() {
   fs.copyFileSync(path.join(native, 'parity/old/window.cjs'), path.join(app, 'build/window.cjs'));
   fs.writeFileSync(path.join(app, 'package.json'), JSON.stringify({ name: 'Muse', productName: 'Muse', version: '1.6.0', main: 'build/window.cjs' }));
   fs.symlinkSync(path.join(repo, 'node_modules'), path.join(app, 'node_modules'));
+  fs.symlinkSync(path.join(repo, 'browser-extension'), path.join(app, 'browser-extension'));
   fs.mkdirSync(path.join(app, 'resources'));
   fs.symlinkSync(path.join(repo, 'resources/ffmpeg'), path.join(app, 'resources/ffmpeg'));
 }
@@ -95,19 +99,19 @@ async function makeLibrary() {
     ['test:sql', 'UPDATE images SET captions_version = 2'], ['app:palettes'],
     ['preferences:set', { acceptCaptures: false, checkUpdatesOnLaunch: false, describeImports: false }],
   ]);
-  return { dir, images: images.length, known: idsIn(await dump(copy(dir, 'known'))) };
+  return { dir, boards: boards.map((_, n) => board(n).id), images: images.length, known: idsIn(await dump(copy(dir, 'known'))) };
 }
 
 // MARK: - Both windows
 
 function open(command, args, env) {
-  const child = spawn(command, args, { env: { ...process.env, TMPDIR: work, ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn(command, args, { env: { ...process.env, TMPDIR: path.join(env.MUSE_USER_DATA_DIR, 'tmp'), ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
   const lines = readline.createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   let errors = '';
-  child.stderr.on('data', (d) => { errors += d; });
+  child.stderr.on('data', (d) => { errors += d; if (process.env.VERBOSE) process.stdout.write(d); });
   const hear = async () => {
     for (;;) {
-      const { value, done } = await lines.next();
+      const { value, done } = await Promise.race([lines.next(), new Promise((_, fail) => { setTimeout(() => fail(new Error(`${path.basename(command)} doesn't answer: ${errors.slice(-1000)}`)), 40_000).unref(); })]);
       if (done) throw new Error(`${path.basename(command)} stopped: ${errors.slice(-3000)}`);
       if (value.startsWith('{"')) return JSON.parse(value);
     }
@@ -126,8 +130,8 @@ function open(command, args, env) {
 }
 
 const nowhere = 'http://127.0.0.1:1';
-const openOld = (dir, { ai, setup }) => open(electron, [app], { MUSE_USER_DATA_DIR: dir, ELECTRON_RUN_AS_NODE: undefined, MUSE_KEEP_SETUP: setup ? '1' : undefined, MUSE_RELEASES: `${web}/release`, MUSE_OLLAMA_PORT: new URL(ai ? environment.old.MUSE_OLLAMA : nowhere).port });
-const openNew = (dir, { ai, setup }) => open(path.join(native, 'target/release/muse'), [], { MUSE_USER_DATA_DIR: dir, MUSE_DRIVE: '1', MUSE_KEEP_SETUP: setup ? '1' : undefined, MUSE_RELEASES: `${web}/release`, MUSE_OLLAMA: ai ? environment.rust.MUSE_OLLAMA : nowhere, MUSE_RESOURCES: '/nowhere', MUSE_CAPTURE_PORT: '0' });
+const openOld = (dir, { ai, setup }, port = 1) => open(electron, [app], { MUSE_PORT: port, MUSE_USER_DATA_DIR: dir, ELECTRON_RUN_AS_NODE: undefined, MUSE_KEEP_SETUP: setup ? '1' : undefined, MUSE_RELEASES: `${web}/release`, MUSE_OLLAMA_PORT: new URL(ai ? environment.old.MUSE_OLLAMA : nowhere).port });
+const openNew = (dir, { ai, setup }, port = 0) => open(path.join(native, 'target/release/muse'), [], { MUSE_USER_DATA_DIR: dir, MUSE_DRIVE: '1', MUSE_KEEP_SETUP: setup ? '1' : undefined, MUSE_RELEASES: `${web}/release`, MUSE_OLLAMA: ai ? environment.rust.MUSE_OLLAMA : nowhere, MUSE_RESOURCES: port ? resources : '/nowhere', MUSE_CAPTURE_PORT: port });
 
 /** How often something was written, which depends on what else was going on. */
 const settled = (d) => ({ ...withoutOurs(d), rows: { ...withoutOurs(d).rows, sync_rows: d.rows.sync_rows.map((r) => ({ ...r, seq: 0 })), sync_state: [] } });
@@ -152,6 +156,41 @@ async function compare(name, a, b) {
   said(`${name}: ${((far / (width * height)) * 100).toFixed(2)}% differs`);
 }
 
+/** Something else that both wrote about themselves. */
+function same(what, files) {
+  // macOS puts these in any app's Edit menu, and 1.6.0 can't see that it has.
+  const theirs = /^(AutoFill|Start Dictation…|Emoji & Symbols|Muse$)/;
+  const tidied = (menu) => (Array.isArray(menu) ? menu.filter((item, n) => !(n && theirs.test([item].flat()[0]))).map(tidied).filter((item, n, all) => item !== '-' || (n > 1 && n < all.length - 1)) : menu);
+  const found = differences(...files.map((file) => { const about = JSON.parse(fs.readFileSync(file, 'utf-8')); return { ...about, menus: about.menus.map(tidied) }; }));
+  if (found.length) problems.count++;
+  said(`${found.length ? '✗' : '✓'} ${what}`);
+  for (const f of found) console.log(`    ${f}`);
+}
+
+const freePort = () => new Promise((done) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => done(port)); }); });
+/** What came with Muse that a scene needs, and none of its AI. */
+const resources = path.join(work, 'resources');
+fs.mkdirSync(resources);
+fs.symlinkSync(path.join(repo, 'browser-extension'), path.join(resources, 'browser-extension'));
+const extension = [...createHash('sha256').update(Buffer.from(JSON.parse(fs.readFileSync(path.join(repo, 'browser-extension/manifest.json'), 'utf-8')).key, 'base64')).digest('hex').slice(0, 32)].map((c) => String.fromCharCode(97 + parseInt(c, 16))).join('');
+/** As the extension sends a picture. */
+const capture = async (port, { file, type, as }) => {
+  const res = await fetch(`http://127.0.0.1:${port}/v1/capture?filename=${encodeURIComponent(as ?? path.basename(file))}`, { method: 'POST', body: fs.readFileSync(file), headers: { origin: `chrome-extension://${extension}`, 'x-muse-capture': '1', 'content-type': type } });
+  return `${res.status} ${(await res.text()).replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, 'id')}`;
+};
+
+/** A library from before sync, alt text and most of what's kept about a picture. */
+async function older(dir) {
+  const { schema } = await dump(copy(dir, 'schema'));
+  const drops = schema.filter((s) => s.type === 'trigger').map((s) => `DROP TRIGGER "${s.name}"`);
+  const tables = schema.filter((s) => s.type === 'table' && /^sync_/.test(s.name)).map((s) => `DROP TABLE "${s.name}"`);
+  const columns = ['captions_version', 'phash', 'alt_text', 'duration_ms', 'indexed_hue_strength_2', 'indexed_hue_bucket_2'].map((c) => `ALTER TABLE images DROP COLUMN ${c}`);
+  return [['test:sql', [...drops, ...tables, ...columns].join(';')]];
+}
+
+/** What's stored beside the database. */
+const stored = (dir) => ['originals', 'thumbnails'].flatMap((kind) => fs.readdirSync(path.join(dir, 'library', kind)).sort().map((name) => `${name} ${createHash('sha256').update(fs.readFileSync(path.join(dir, 'library', kind, name))).digest('hex').slice(0, 12)}`));
+
 /** How 1.6.0 was left by whoever used it last. */
 async function leave(scene, library) {
   const dir = copy(library.dir, `${scene.name}-before`);
@@ -162,19 +201,43 @@ async function leave(scene, library) {
   return dir;
 }
 
-async function play(scene, library) {
+async function play(scene, whole) {
+  let library = whole;
+  if (scene.empty) library = { dir: null, known: new Set() };
+  if (scene.age) {
+    const dir = copy(whole.dir, `${scene.name}-aged`);
+    const ops = scene.age === 'older' ? await older(dir) : JSON.parse(JSON.stringify(scene.age).replaceAll('$BOARD', whole.boards[0]));
+    // As though 2.0 had never seen it.
+    const wrong = (await rustRun(dir, [...ops, ['test:sql', "DELETE FROM settings WHERE key = 'native_opened'"]])).find((a) => a?.threw);
+    if (wrong) throw new Error(wrong.threw);
+    fs.rmSync(path.join(dir, 'library/library-before-2.0.db'), { force: true });
+    library = { ...whole, dir };
+  }
   const left = scene.before && await leave(scene, library);
   // Its browser looks for some of this under the folder's own name, so 1.6.0 goes on in the same one.
   const [dirA, dirB] = [left ?? copy(library.dir, `${scene.name}-old`), copy(left ?? library.dir, `${scene.name}-new`)];
   if (left) for (const part of ['Local Storage', 'Preferences']) execFileSync('cp', ['-cR', path.join(left, part), dirB]);
-  const sides = [openOld(dirA, scene), openNew(dirB, scene)];
-  const steps = JSON.parse(JSON.stringify(scene.steps).replaceAll('$PICTURES', pictures).replaceAll('$WEB', web).replaceAll('$MADE', made));
+  const ports = scene.captures ? [await freePort(), await freePort()] : [];
+  for (const dir of [dirA, dirB]) {
+    fs.mkdirSync(path.join(dir, 'tmp/Muse Drag/before'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'tmp/Muse Drag/before/old.png'), 'x');
+  }
+  const sides = [openOld(dirA, scene, ports[0]), openNew(dirB, scene, ports[1])];
+  const steps = JSON.parse(JSON.stringify(scene.steps).replaceAll('$PICTURES', pictures).replaceAll('$WEB', web).replaceAll('$MADE', made).replaceAll('"$DROPS"', drops.map((f) => JSON.stringify(f)).join()));
   try {
     const [a, b] = await Promise.all(sides.map((s) => s.ready));
     if (JSON.stringify(a.ready) !== JSON.stringify(b.ready)) said(`  the windows are ${a.ready} and ${b.ready}`);
     for (const step of steps) {
       if (step.world) {
         change(step.world);
+      } else if (step.capture) {
+        const [x, y] = await Promise.all(ports.map((port) => capture(port, step.capture)));
+        if (x !== y) problems.count++;
+        said(`${x === y ? '✓' : '✗'} captured ${path.basename(step.capture.file)}: ${x === y ? x : `${x} and ${y}`}`);
+      } else if (step.about) {
+        const files = ['old', 'new'].map((side) => path.join(out, `${step.about}.${side}.json`));
+        await Promise.all(sides.map((s, i) => s.ask({ do: 'about', to: files[i] })));
+        same(step.about, files);
       } else if (step.shot) {
         const files = ['old', 'new'].map((side) => path.join(out, `${step.shot}.${side}.png`));
         await Promise.all(sides.map((s, i) => s.ask({ do: 'shot', to: files[i] })));
@@ -193,8 +256,14 @@ async function play(scene, library) {
   const [a, b] = await Promise.all([dump(dirA), dump(dirB)]);
   if (scene.keep) for (const [side, d] of [['old', a], ['new', b]]) fs.writeFileSync(path.join(out, `${scene.name}.${side}.json`), JSON.stringify(d, null, 1));
   report(`${scene.name}: library`, settled(a), settled(b), library.known);
+  const [e, f] = [stored(dirA), stored(dirB)];
+  if (JSON.stringify(e) !== JSON.stringify(f)) { problems.count++; said(`✗ ${scene.name}: files ${differences(e, f)}`); }
+  // 1.6.0's are in the Mac's own temporary folder, wherever it's told to look.
+  for (const dir of [dirB]) if (fs.existsSync(path.join(dir, 'tmp/Muse Drag/before'))) { problems.count++; said(`✗ ${scene.name}: old copies to drag were left in ${path.basename(dir)}`); }
+  if (scene.age && !fs.existsSync(path.join(dirB, 'library/library-before-2.0.db'))) { problems.count++; said(`✗ ${scene.name}: the library wasn't backed up`); }
   const [c, d] = [dirA, dirB].map((dir) => {
-    const { lastUpdateCheck: check, ...prefs } = JSON.parse(fs.readFileSync(path.join(dir, 'preferences.json'), 'utf-8'));
+    const file = path.join(dir, 'preferences.json');
+    const { lastUpdateCheck: check, ...prefs } = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf-8')) : {};
     return { ...prefs, check: check && { ...check, at: 0 } };
   });
   if (JSON.stringify(c) !== JSON.stringify(d)) { problems.count++; said(`✗ ${scene.name}: preferences ${JSON.stringify(c)} and ${JSON.stringify(d)}`); }
@@ -205,6 +274,12 @@ const made = path.join(work, 'made');
 fs.mkdirSync(made);
 fs.writeFileSync(path.join(made, 'drawing.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect width="24" height="24" fill="#fde68a"/><circle cx="12" cy="12" r="9" fill="none" stroke="#1d4ed8" stroke-width="1.5"/><path d="M7 14l5-7 5 7z" fill="#be185d"/></svg>');
 
+/** Everything `files.mjs` makes, if a scene wants it. */
+let drops = [];
+
+fs.writeFileSync(path.join(made, 'words.txt'), 'only words');
+fs.copyFileSync(path.join(native, 'spike/tests/red-then-blue.mp4'), path.join(made, 'film.mp4'));
+await sharp({ create: { width: 300, height: 200, channels: 3, background: '#0ea5e9' } }).avif().toFile(path.join(made, 'odd.avif'));
 const PACKAGE = 9 * 1024 * 1024;
 /** A site with a picture, and with a new Muse or whatever else `world.release` says. */
 const site = http.createServer(async (req, res) => {
@@ -231,10 +306,11 @@ const web = `http://127.0.0.1:${site.address().port}`;
 
 try {
   if (!fs.existsSync(rust)) throw new Error('first: cargo build --release --example library');
+  const wanted = scenes.filter((s) => !only.length || only.includes(s.name));
+  if (JSON.stringify(wanted).includes('$DROPS')) drops = (await make()).map((name) => path.join(drop, name));
   await Promise.all([serve('old'), serve('rust'), bundle(path.join(native, 'parity/old/library.ts'), old)]);
   const [, library] = await Promise.all([buildOld(), makeLibrary()]);
   said(`ready, with ${library.images} items`);
-  const wanted = scenes.filter((s) => !only.length || only.includes(s.name));
   // Two at a time, so neither side drops frames for want of the processor.
   const next = async () => { for (let s; (s = wanted.shift());) await play(s, library).catch((e) => { said(`${s.name} failed: ${e.message}`); process.exitCode = 1; }); };
   await Promise.all([next(), next()]);

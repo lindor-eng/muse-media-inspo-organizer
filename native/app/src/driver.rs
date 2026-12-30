@@ -4,6 +4,7 @@
 
 use std::io::BufRead;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
@@ -110,6 +111,13 @@ enum Step {
     Shot {
         to: PathBuf,
     },
+    /// The window and the menu bar as the system has them.
+    About {
+        to: PathBuf,
+    },
+    /// The red button, then the icon in the Dock.
+    Close,
+    Reopen,
     Quit,
 }
 
@@ -176,6 +184,10 @@ struct Driver {
 }
 
 pub fn listen(window: WindowHandle<Shell>, cx: &mut App) {
+    static LISTENING: AtomicBool = AtomicBool::new(false);
+    if LISTENING.swap(true, Ordering::Relaxed) {
+        return;
+    }
     let (say, mut heard) = mpsc::unbounded();
     std::thread::spawn(move || {
         for line in std::io::stdin().lock().lines().map_while(Result::ok) {
@@ -193,6 +205,7 @@ pub fn listen(window: WindowHandle<Shell>, cx: &mut App) {
             f32::from(size.width),
             f32::from(size.height)
         );
+        in_front(window, cx).await;
         let mut driver = Driver {
             window,
             held: Modifiers::default(),
@@ -212,6 +225,17 @@ pub fn listen(window: WindowHandle<Shell>, cx: &mut App) {
         cx.update(|cx| cx.quit());
     })
     .detach();
+}
+
+/// Not from inside the window's own turn, as it's told straight away.
+async fn in_front(window: WindowHandle<Shell>, cx: &mut AsyncApp) {
+    #[cfg(target_os = "macos")]
+    if let Ok(act) = window.update(cx, |_, window, _| crate::driver_mac::act_in_front(window)) {
+        act();
+    }
+    cx.background_executor()
+        .timer(Duration::from_millis(50))
+        .await;
 }
 
 impl Driver {
@@ -240,7 +264,10 @@ impl Driver {
             cx.background_executor()
                 .timer(Duration::from_millis(16))
                 .await;
-            self.frame(cx)?;
+            // It may have been closed.
+            if self.window.update(cx, |_, _, _| ()).is_ok() {
+                self.frame(cx)?;
+            }
         }
         Ok(())
     }
@@ -447,6 +474,46 @@ impl Driver {
                     .save(&to)
                     .with_context(|| format!("couldn't save {}", to.display()))?;
             }
+            #[cfg(target_os = "macos")]
+            Step::About { to } => {
+                let about = self
+                    .window
+                    .update(cx, |_, window, _| crate::driver_mac::about(window))?
+                    .context("there's no window")?;
+                std::fs::write(to, serde_json::to_string_pretty(&about)?)?;
+            }
+            #[cfg(target_os = "macos")]
+            Step::Close => {
+                // It tells the app it's closing, which must be free to hear it.
+                let window = self.window;
+                cx.update(|cx| {
+                    cx.defer(move |cx| {
+                        window
+                            .update(cx, |_, window, _| crate::driver_mac::close(window))
+                            .ok();
+                    })
+                });
+                cx.background_executor()
+                    .timer(Duration::from_millis(200))
+                    .await;
+                if self.window.update(cx, |_, _, _| ()).is_ok() {
+                    bail!("the window is still open");
+                }
+            }
+            #[cfg(target_os = "macos")]
+            Step::Reopen => {
+                crate::driver_mac::reopen();
+                cx.background_executor()
+                    .timer(Duration::from_millis(1200))
+                    .await;
+                self.window = cx
+                    .update(|cx| crate::shown_window(cx))
+                    .context("no window opened")?;
+                in_front(self.window, cx).await;
+                self.frame(cx)?;
+            }
+            #[cfg(not(target_os = "macos"))]
+            Step::About { .. } | Step::Close | Step::Reopen => bail!("only on a Mac"),
             Step::Quit => unreachable!("handled above"),
         }
         Ok(())

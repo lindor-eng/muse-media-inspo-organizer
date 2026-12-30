@@ -65,7 +65,8 @@ function start(command, args, dir, input = '', env = {}) {
     child.stdin.end(input);
   });
 }
-export const electron = path.join(repo, 'node_modules/.bin/electron');
+/** Itself, rather than the script that starts it, so stopping it stops it. */
+export const electron = require('electron');
 let answers = 0;
 async function ask(what, dir, input, env) {
   const file = path.join(work, `answer-${++answers}.json`);

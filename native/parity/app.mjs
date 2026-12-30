@@ -39,7 +39,7 @@ await compare(async () => {
   const started = copy(null, 'started');
   await oldRun(started, [['folders:create', 'B', null], ['app:import', files, '$0.id'], ['app:import', [film], null], ['app:wait'],
     ['test:sql', `UPDATE images SET captions_version = 1 WHERE rowid < 9; DELETE FROM image_colors WHERE image_id IN (SELECT id FROM images WHERE rowid % 3 = 0);
-      INSERT INTO sync_received (image_id) SELECT id FROM images WHERE rowid = 2; UPDATE images SET is_trashed = 1, trashed_at = datetime('now', '-' || ((rowid - 9) * 18) || ' days') WHERE rowid > 9`]]);
+      INSERT INTO sync_received (image_id) SELECT id FROM images WHERE rowid = 2; UPDATE images SET is_trashed = 1, trashed_at = datetime('now', '-' || ((rowid - 9) * 18 + 1) || ' days') WHERE rowid > 9`]]);
   const { rows } = await dump(copy(started, 'look'));
   const ids = rows.images.map((r) => r.id);
   if (!rows.images.some((r) => r.trashed_at)) throw new Error('nothing has a date to be swept by');

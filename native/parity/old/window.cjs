@@ -21,7 +21,7 @@ let held = [];
 let pressed = false;
 let window;
 
-const NAMED = { escape: 'Escape', enter: 'Return', left: 'Left', right: 'Right', up: 'Up', down: 'Down', backspace: 'Backspace', space: 'Space', tab: 'Tab' };
+const NAMED = { escape: 'Escape', enter: 'Return', left: 'Left', right: 'Right', up: 'Up', down: 'Down', backspace: 'Backspace', space: 'Space', tab: 'Tab', pagedown: 'PageDown', pageup: 'PageUp', home: 'Home', end: 'End' };
 
 function accelerator(menu, keys) {
   for (const item of menu.items) {
@@ -120,8 +120,37 @@ const does = {
     // Its own click looks for a window in front, and this one never is.
     window.webContents.send({ E: 'menu:exportLibrary', I: 'menu:importLibrary', U: 'menu:updateModel', C: 'menu:checkUpdate' }[item[0]]);
   },
+  // Shown as it is in the menu bar, which roles fill in for themselves.
+  about: ({ to }) => {
+    const tree = (menu) => menu.items.filter((item) => item.visible && !dropped.has(item.role?.toLowerCase())).map((item) => (item.type === 'separator' ? '-' : item.submenu && item.role !== 'services' ? [item.label, ...tree(item.submenu)] : `${item.label} ${keys(item.accelerator ?? item.getDefaultRoleAccelerator?.())}`.trim()));
+    fs.writeFileSync(to, JSON.stringify({ size: window.getSize(), least: window.getMinimumSize(), title: window.getTitle(), menus: tree(Menu.getApplicationMenu()) }, null, 1));
+  },
+  // What has the keyboard, from Tab to Tab.
+  tabs: async ({ times }) => {
+    for (let n = 0; n < times; n++) {
+      press('tab');
+      await sleep(40);
+      process.stderr.write(`${n} ${await window.webContents.executeJavaScript(`(() => { const e = document.activeElement; const r = e.getBoundingClientRect(); return [e.tagName, (e.title || e.getAttribute('aria-label') || e.textContent || e.placeholder || e.type).slice(0, 40), [r.x, r.y, r.width, r.height].map(Math.round).join(), e.matches(':focus-visible'), getComputedStyle(e).outline].join(' | '); })()`)}\n`);
+    }
+  },
+  close: () => window.close(),
+  // Its icon in the Dock is clicked.
+  reopen: async () => {
+    app.emit('activate', {}, false);
+    window = undefined;
+    await ready();
+  },
   tell: ({ channel, value }) => window.webContents.send(channel, value),
 };
+
+const dropped = new Set(['reload', 'forcereload', 'toggledevtools']);
+/** `⌥⇧⌘V`, however it was written. */
+function keys(accelerator = '') {
+  const parts = accelerator.replace(/\+$/, 'plus').split('+').map((p) => p.toLowerCase());
+  const has = (...names) => names.some((n) => parts.slice(0, -1).includes(n));
+  const last = parts.at(-1).replace('plus', '+').toUpperCase();
+  return `${has('control', 'ctrl') ? '⌃' : ''}${has('alt', 'option') ? '⌥' : ''}${has('shift') ? '⇧' : ''}${has('cmd', 'command', 'cmdorctrl', 'commandorcontrol') ? '⌘' : ''}${last}`;
+}
 
 /** A menu item's own `click` finds no window, as this one is never in front. */
 function channel(item) {
@@ -134,7 +163,8 @@ function channel(item) {
 
 const byRole = (menu, role) => menu.items.flatMap((item) => (item.role === role ? [item] : item.submenu ? [byRole(item.submenu, role)] : [])).find(Boolean);
 
-app.whenReady().then(async () => {
+/** Waits for the window, and for it to be ready to be used. */
+async function ready() {
   while (!(window = BrowserWindow.getAllWindows()[0])) await sleep(20);
   if (window.webContents.isLoading()) await new Promise((go) => window.webContents.once('did-finish-load', go));
   await sleep(1200);
@@ -146,6 +176,10 @@ app.whenReady().then(async () => {
     await window.webContents.executeJavaScript(`[...document.querySelectorAll('button')].find((b) => /Continue without AI|Skip for now/.test(b.textContent))?.click()`);
     await sleep(300);
   }
+}
+
+app.whenReady().then(async () => {
+  await ready();
   reply({ ready: window.getContentSize() });
   for await (const line of readline.createInterface({ input: process.stdin })) {
     const step = JSON.parse(line);

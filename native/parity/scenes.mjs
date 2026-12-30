@@ -56,6 +56,38 @@ export const scenes = [
     ...start, shot('carried'), ...zoomed('zoomout', 'cmd--', 5), wait(800), ...away, shot('smaller'), ...zoomed('resetzoom', 'cmd-0', 1), wait(800), ...away, shot('usual'),
     ...zoomed('zoomin', 'cmd-=', 3), wait(500), { do: 'move', x: 400, y: 24 }, wait(300), ...click(300, 24), wait(700), ...away, shot('larger'),
   ] },
+  // A folder with nothing in it yet.
+  { name: 'fresh', empty: true, steps: [...start, shot('fresh')] },
+  // The window and menus, then closed and opened again from the Dock.
+  { name: 'about', steps: [...start, { about: 'about' }, ...click(...board), wait(400), { do: 'close' }, wait(300), { do: 'reopen' }, wait(1000), ...away, shot('reopened')] },
+  // What Muse does by itself in its first quarter of a minute: palettes, the search index, old captions, the Trash.
+  { name: 'launch', ai: true, age: [
+    ['preferences:set', { emptyTrashAfterDays: 30 }],
+    ['test:sql', `UPDATE images SET captions_version = 1 WHERE rowid < 9; DELETE FROM image_colors WHERE image_id IN (SELECT id FROM images WHERE rowid % 3 = 0); INSERT INTO sync_received (image_id) SELECT id FROM images WHERE rowid = 2;
+      UPDATE images SET trashed_at = datetime('now', '-' || (rowid % 3 * 20 + 5) || ' days') WHERE is_trashed; DELETE FROM settings WHERE key = 'embedding_index_version'`],
+  ], steps: [wait(21000), ...away, shot('launched')] },
+  { name: 'older', age: 'older', steps: [...start, shot('older')] },
+  { name: 'mixed', keep: true, steps: [...start, ...click(100, 277), wait(300), drop(700, 400, { files: ['$DROPS'] }), wait(9000), ...away, shot('mixed'), wait(5500), ...click(70, 72), wait(700), ...away, shot('mixed-all')] },
+  { name: 'capturing', captures: true, age: [['preferences:set', { acceptCaptures: true, captureFolderId: '$BOARD' }]], steps: [
+    ...start, { capture: { file: '$MADE/drawing.svg', type: 'image/svg+xml' } }, { capture: { file: '$MADE/odd.avif', type: 'image/avif' } }, wait(500), ...away, shot('captured'),
+    { capture: { file: '$MADE/film.mp4', type: 'video/mp4' } }, { capture: { file: '$MADE/film.mp4', type: 'video/mp4', as: 'again.mp4' } }, { capture: { file: '$MADE/words.txt', type: 'text/plain' } }, wait(500), ...away, shot('captured-more'),
+  ] },
+  { name: 'resizing', steps: [
+    ...start, { do: 'move', x: 237, y: 600 }, wait(300), shot('edge'), { do: 'down', x: 237, y: 600 }, { do: 'move', x: 300, y: 600 }, { do: 'move', x: 700, y: 600 }, { do: 'up', x: 700, y: 600 }, ...away, shot('widest'),
+    { do: 'move', x: 477, y: 600 }, { do: 'down', x: 477, y: 600 }, { do: 'move', x: 300, y: 600 }, { do: 'move', x: 20, y: 600 }, { do: 'up', x: 20, y: 600 }, ...away, shot('narrowest'),
+  ] },
+  { name: 'filing', ai: true, steps: [
+    ...start, ...holding(...click(680, 150), ...click(900, 150)), ...right(900, 150), ...click(960, 232), wait(300), ...away, shot('filing'), ...click(960, 262), wait(600), ...click(700, 20), ...away, shot('filed'),
+    ...right(680, 150), ...click(740, 224), wait(2500), ...away, shot('again'),
+    ...click(90, 141), wait(500), ...right(350, 150), wait(200), ...click(410, 200), wait(600), ...away, shot('deleted'),
+  ] },
+  { name: 'tabbing', ai: true, steps: [...start, { old: { do: 'tabs', times: 30 }, new: {} }, shot('tabbing'), ...click(680, 150), wait(1000), { old: { do: 'tabs', times: 45 }, new: {} }, shot('tabbing-open'), key('escape'), wait(500), ...click(...settings), wait(500), { old: { do: 'tabs', times: 16 }, new: {} }, shot('tabbing-settings')] },
+  // Scrolled with the keys, before anything is clicked, after a click on the grid, and in the list of boards.
+  { name: 'scrolling', steps: [
+    ...start, key('down'), key('pagedown'), wait(600), shot('keys-first'), ...click(700, 262), key('down'), wait(500), ...away, shot('keys-down'), key('pagedown'), wait(700), shot('keys-page'), key('space'), wait(700), shot('keys-space'),
+    key('up'), key('up'), wait(500), shot('keys-up'), key('end'), wait(900), shot('keys-end'), key('pageup'), wait(700), shot('keys-page-up'), key('home'), wait(900), shot('keys-home'),
+    ...click(100, 72), wait(500), key('end'), wait(700), shot('keys-sidebar'),
+  ] },
   { name: 'main', steps: [...start, shot('main'), { do: 'scroll', x: 700, y: 400, by: 700 }, wait(600), shot('scrolled'), { do: 'scroll', x: 700, y: 400, by: 9000 }, wait(600), shot('bottom')] },
   { name: 'sidebar', steps: [
     ...start, ...click(...more), wait(400), ...away, shot('nested'),
@@ -181,6 +213,13 @@ export const scenes = [
   { name: 'details', steps: [
     ...start, ...click(680, 150), wait(1000), ...click(1200, 105), wait(300), ...away, shot('titling'), text(' more'), key('enter'), wait(500), shot('titled'),
     ...click(1379, 137), wait(300), text(' and words'), ...away, shot('describing'), key('enter'), wait(500), ...away, shot('described'),
+  ] },
+  { name: 'more-details', steps: [
+    ...start, ...click(680, 150), wait(1000), ...click(1376, 180), wait(300), ...away, shot('tagging'), text('pos'), wait(300), shot('tag-suggested'), key('enter'), wait(500), ...away, shot('tag-added'),
+    { do: 'move', x: 1150, y: 205 }, wait(300), shot('tag-hovered'),
+    ...click(980, 24), wait(500), ...away, shot('slid'), ...click(1041, 24), wait(500), ...away, shot('nearer'), { do: 'down', x: 980, y: 24 }, { do: 'move', x: 1020, y: 40 }, { do: 'move', x: 1200, y: 40 }, { do: 'up', x: 1200, y: 40 }, wait(400), ...away, shot('nearest'),
+    key('left'), key('left'), wait(400), ...away, shot('slid-by-key'), key('='), wait(300), key('escape'), wait(700), ...away, shot('slid-closed'),
+    ...click(1000, 24), wait(500), key('right'), key('up'), key('='), wait(500), ...away, shot('sized-by-key'), ...click(700, 860), key('='), wait(500), ...away, shot('sized-after'),
   ] },
   { name: 'settings', ai: true, steps: [
     ...start, ...click(...settings), wait(500), ...away, shot('settings-general'), ...click(1071, 327), wait(300), ...away, shot('settings-checking'),

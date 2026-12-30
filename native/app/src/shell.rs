@@ -17,6 +17,7 @@ use crate::menus::StopSpeaking;
 use crate::models::Models;
 use crate::new_board::NewBoard;
 use crate::pairing::Pairing;
+use crate::parts::scroll_by_key;
 use crate::platform::{self, Drag, is_address};
 use crate::settings::Settings;
 use crate::sidebar::Sidebar;
@@ -117,11 +118,10 @@ impl Shell {
         self.store.update(cx, |store, cx| store.dragged(drag, cx));
     }
 
-    fn typing(window: &Window) -> bool {
-        window
-            .context_stack()
-            .iter()
-            .any(|context| context.contains("Text"))
+    /// Whether that sort of control has the keyboard.
+    fn has_keys(what: &str, window: &Window) -> bool {
+        let within = window.context_stack();
+        within.iter().any(|context| context.contains(what))
     }
 
     fn key(&mut self, event: &KeystrokeEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -154,7 +154,7 @@ impl Shell {
             "right" => 1,
             _ => 0,
         };
-        if by != 0 && self.store.read(cx).open.is_some() && !Self::typing(window) {
+        if by != 0 && self.store.read(cx).open.is_some() && !Self::has_keys("Text", window) {
             // Not for the zoom slider, if that has the keyboard.
             cx.stop_propagation();
             self.open.update(cx, |open, cx| {
@@ -168,9 +168,14 @@ impl Shell {
         if held.platform
             || held.control
             || held.alt
-            || Self::typing(window)
+            || Self::has_keys("Text", window)
+            || Self::has_keys("Slider", window)
             || self.store.read(cx).open.is_some()
         {
+            return;
+        }
+        if scroll_by_key(pressed, window, cx) {
+            cx.stop_propagation();
             return;
         }
         let by = match pressed.key_char.as_deref().unwrap_or(&pressed.key) {
