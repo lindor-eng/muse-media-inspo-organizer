@@ -64,7 +64,7 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - [~] **COL-01** Palettes: same colours, percentages and order. C
 - [~] **COL-02** Colour index: chromatic flag, both hue bins, strengths, degrees. C
 - [~] **COL-03** 64-bit perceptual hash, stored in the same byte order. C
-- [ ] **COL-04** 5 s after launch, missing palettes are filled in without slowing the window. T
+- [~] **COL-04** 5 s after launch, missing palettes are filled in without slowing the window. T
 
 ## 5. AI (`main/ai/`, `main/ipc-handlers.ts`)
 
@@ -75,13 +75,13 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - [~] **AI-05** Video: six frames in a 3 × 2 sheet, 1536 px, same prompt. C
 - [~] **AI-06** Tags and descriptions are written the same way; a refresh never touches tags added by hand or edited titles. T
 - [~] **AI-07** Embeddings: same composed text, `search_document: ` and `search_query: ` prefixes, unit length, 768 values. `embeddingsHasForImage`. C
-- [ ] **AI-08** Queue: one worker, user and background lanes, user first; no duplicates; background work asked for by hand moves up; counts grow while running and reset when empty. T
-- [ ] **AI-09** `onAutotagProgress`, `onEmbeddingProgress`: same events, order and wording. T
-- [ ] **AI-10** `reanalyzeImages`, `reanalyzeAll`, `getAnalyzableCount`. T
-- [ ] **AI-11** 8 s after launch, old search indexes are upgraded; an interrupted upgrade resumes next launch. T
-- [ ] **AI-12** 10 s after the engine is ready, captions from older versions are redone, except items received by sync. T
-- [ ] **AI-13** "Describe and tag new imports" off: imports skip the AI. T
-- [ ] **AI-14** Everything except AI features works with the engine missing or stopped. T H
+- [~] **AI-08** Queue: one worker, user and background lanes, user first; no duplicates; background work asked for by hand moves up; counts grow while running and reset when empty. T
+- [~] **AI-09** `onAutotagProgress`, `onEmbeddingProgress`: same events, order and wording. T
+- [~] **AI-10** `reanalyzeImages`, `reanalyzeAll`, `getAnalyzableCount`. T
+- [~] **AI-11** 8 s after launch, old search indexes are upgraded; an interrupted upgrade resumes next launch. T
+- [~] **AI-12** 10 s after the engine is ready, captions from older versions are redone, except items received by sync. T
+- [~] **AI-13** "Describe and tag new imports" off: imports skip the AI. T
+- [~] **AI-14** Everything except AI features works with the engine missing or stopped. T H
 
 ## 6. Search, similar images and moodboards (`main/ai/natural-search.ts`, `prompt-color.ts`)
 
@@ -95,17 +95,17 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 
 ## 7. Export, import and drag-out (`main/library-export.ts`, `library-import.ts`, `drag-out.ts`)
 
-- [ ] **LIB-01** `chooseSaveLibraryBundle`, `exportLibrary`, `onLibraryExportProgress`: "Muse Library <date>.muse", same contents; 1.6.0 can import it. C
-- [ ] **LIB-02** `chooseOpenLibraryBundle`, `inspectImportLibrary`: counts, duplicates, both thumbnails; "not a Muse export" error. C
-- [ ] **LIB-03** `applyImportLibrary`, `onLibraryImportProgress`: keep or replace; boards, tags, colours, embeddings; older bundles; nothing changes if a file copy fails. C T
-- [ ] **LIB-04** `cancelImportLibrary`; leftover temporary folders removed after an hour. T
-- [ ] **LIB-05** `startDrag`: drags copies, never the library's own files, named as shown in Muse with the stored type's extension, "photo 2.jpg" for clashes, original dates; 128 pt picture. T H
-- [ ] **LIB-06** Copies are cleared at launch and after an hour; dropping them back on Muse imports nothing. T
+- [~] **LIB-01** `chooseSaveLibraryBundle`, `exportLibrary`, `onLibraryExportProgress`: "Muse Library <date>.muse", same contents; 1.6.0 can import it. C
+- [~] **LIB-02** `chooseOpenLibraryBundle`, `inspectImportLibrary`: counts, duplicates, both thumbnails; "not a Muse export" error. C
+- [~] **LIB-03** `applyImportLibrary`, `onLibraryImportProgress`: keep or replace; boards, tags, colours, embeddings; older bundles; nothing changes if a file copy fails. C T
+- [~] **LIB-04** `cancelImportLibrary`; leftover temporary folders removed after an hour. T
+- [~] **LIB-05** `startDrag`: drags copies, never the library's own files, named as shown in Muse with the stored type's extension, "photo 2.jpg" for clashes, original dates; 128 pt picture. T H
+- [~] **LIB-06** Copies are cleared at launch and after an hour; dropping them back on Muse imports nothing. T
 - [ ] **LIB-07** `copyImageToClipboard`: the original at full size, pasted into other apps. For a video nothing is copied and no message shows. T H
 
 ## 8. Trash, updates and browser extension
 
-- [ ] **SVC-01** Automatic emptying after 7, 30 or 90 days: 15 s after launch, then every 6 hours. T
+- [~] **SVC-01** Automatic emptying after 7, 30 or 90 days: 15 s after launch, then every 6 hours. T
 - [ ] **SVC-02** `checkForUpdate`: version comparison, `.pkg` choice, no release means up to date; the result is remembered. T
 - [ ] **SVC-03** 12 s after launch when switched on, packaged app only (`onUpdateAvailable`). T
 - [ ] **SVC-04** `downloadUpdate`, `onUpdateProgress`, `installUpdate`: password prompt, cancel, relaunch. H
@@ -217,6 +217,14 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - Names in zips macOS makes. They're UTF-8 without saying so, and 1.6.0 reads them as DOS text: a folder
   called "Café" becomes a board called "Caf├⌐". `parity/import.mjs` checks the Rust app gets them right.
 - A library is copied to `library-before-2.0.db` before 2.0 first opens it.
+- **Importing a `.muse` whose boards were rearranged.** 1.6.0 refuses the whole file if a board was
+  made before the one it's now on ("FOREIGN KEY constraint failed").
+- **Asking for a picture to be described again while it's being described.** 1.6.0 forgets the second
+  time that it should replace the old description and tags.
+- **Exporting somewhere that can't be written to.** 1.6.0's export fails without saying so. Here it says
+  why, and an earlier export of the same name stays until the new one is finished.
+- **Temporary files** left by an import or export that was cut short are cleared at the next launch, once
+  an hour old. 1.6.0 has code for this but never runs it.
 
 ## In 1.6.0 but not reachable by anyone using it
 

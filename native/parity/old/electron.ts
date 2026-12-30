@@ -1,16 +1,21 @@
 // Stands in for Electron, so 1.6.0's own code can run without a window.
+import os from 'node:os';
+
 const nothing = () => undefined;
 
 export const app = {
   isPackaged: false,
-  getPath: () => process.env.MUSE_USER_DATA_DIR,
+  getPath: (name: string) => (name === 'temp' ? os.tmpdir() : process.env.MUSE_USER_DATA_DIR),
   getAppPath: () => process.env.MUSE_REPO,
   getVersion: () => '1.6.0',
   on: nothing,
 };
-export const BrowserWindow = { getAllWindows: () => [], getFocusedWindow: () => null };
+/** Everything sent to the window. */
+export const sent: [string, unknown][] = [];
+const window = { webContents: { send: (channel: string, payload: unknown) => sent.push([channel, payload]) } };
+export const BrowserWindow = { getAllWindows: () => [window], getFocusedWindow: () => null };
 export const clipboard = { writeImage: nothing, writeText: nothing };
-export const nativeImage = { createFromPath: () => ({ isEmpty: () => true }), createFromBuffer: () => ({ isEmpty: () => true }) };
+export const nativeImage = { createFromPath: () => ({ isEmpty: () => true }), createFromBuffer: (png: Buffer) => ({ isEmpty: () => false, png }) };
 export const safeStorage = { isEncryptionAvailable: () => false };
 export const ipcMain = { handle: nothing, on: nothing };
 export const dialog = {};

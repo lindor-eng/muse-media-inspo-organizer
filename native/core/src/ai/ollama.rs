@@ -23,6 +23,7 @@ const PICTURE_SIZE: i32 = 1024;
 /// Each frame gets a third of the width.
 const SHEET_SIZE: i32 = 1536;
 
+#[derive(Clone)]
 pub struct Ollama {
     address: String,
     agent: ureq::Agent,

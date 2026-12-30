@@ -288,6 +288,21 @@ pub fn empty_trash(db: &Connection) -> rusqlite::Result<usize> {
     Ok(ids.len())
 }
 
+/// Deletes what's been in the Trash for more than this many days.
+pub fn delete_trashed_for(db: &Connection, days: u32) -> rusqlite::Result<usize> {
+    let work = super::write(db)?;
+    let ids: Vec<String> = work
+        .prepare(
+            "SELECT id FROM images WHERE is_trashed = 1 AND trashed_at IS NOT NULL
+             AND trashed_at < datetime('now', ?)",
+        )?
+        .query_map([format!("-{days} days")], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    ids.iter().try_for_each(|id| delete(&work, id))?;
+    work.commit()?;
+    Ok(ids.len())
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
 pub struct Counts {
     pub total: i64,

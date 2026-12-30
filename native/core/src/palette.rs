@@ -1,6 +1,12 @@
 //! Up to six colours that sum a picture up. A port of `node-vibrant` 4.0.4 as Muse 1.6.0 uses it,
 //! kept step for step, oddities included, so palettes match those already in people's libraries.
 
+use std::path::Path;
+
+use rusqlite::Connection;
+
+use crate::color_index;
+use crate::db::images;
 use crate::pictures::{Source, Steps, pixels};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -42,6 +48,16 @@ pub fn extract(source: Source) -> Vec<PaletteColor> {
         .collect();
     colors.sort_by(|a, b| b.percentage.total_cmp(&a.percentage));
     colors
+}
+
+/// Works out a picture's palette and leading hues from its thumbnail, and keeps them with it.
+pub fn store(db: &Connection, id: &str, thumbnail: &Path) -> rusqlite::Result<()> {
+    let picture = Source::File(thumbnail);
+    images::set_colors(db, id, &extract(picture))?;
+    if let Some(index) = color_index::compute(picture) {
+        images::set_color_index(db, id, &index)?;
+    }
+    Ok(())
 }
 
 // MARK: - Shrinking to a fifth (Jimp's resizer)

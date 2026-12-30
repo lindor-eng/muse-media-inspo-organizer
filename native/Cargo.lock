@@ -2825,6 +2825,7 @@ version = "2.0.0-dev"
 dependencies = [
  "anyhow",
  "libloading",
+ "libm",
  "log",
  "percent-encoding",
  "regex",

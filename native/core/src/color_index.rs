@@ -141,8 +141,9 @@ pub fn compute(source: Source) -> Option<ColorIndex> {
             let bin = (hue / 30.0) as usize % HUE_BINS;
             bins[bin] += 1;
             let angle = hue * std::f64::consts::PI / 180.0;
-            direction[bin].0 += angle.sin();
-            direction[bin].1 += angle.cos();
+            // Each system's own sine rounds its own way, and libraries sync between them.
+            direction[bin].0 += libm::sin(angle);
+            direction[bin].1 += libm::cos(angle);
         }
     }
     if weight <= 1e-6 {
@@ -165,7 +166,8 @@ pub fn compute(source: Source) -> Option<ColorIndex> {
     index.hue_bucket = Some(first);
     let (sin, cos) = direction[first];
     if sin.abs() > 1e-6 || cos.abs() > 1e-6 {
-        index.hue_degrees = Some((sin.atan2(cos) * 180.0 / std::f64::consts::PI).rem_euclid(360.0));
+        index.hue_degrees =
+            Some((libm::atan2(sin, cos) * 180.0 / std::f64::consts::PI).rem_euclid(360.0));
     }
 
     let mut rest = bins;

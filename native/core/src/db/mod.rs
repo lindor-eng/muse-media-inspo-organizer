@@ -12,7 +12,7 @@ use std::sync::Once;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use rusqlite::{Connection, Transaction, TransactionBehavior, backup::Backup, ffi};
+use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior, backup::Backup, ffi};
 
 use crate::sync::schema::{set_setting, setting};
 
@@ -48,6 +48,24 @@ pub fn open(dir: &Path) -> Result<Connection> {
 /// Another connection to a library [`open`] has already readied. Each thread has its own, so the
 /// window never waits for work going on behind it.
 pub fn connect(file: &Path) -> Result<Connection> {
+    with_vectors();
+    let db = Connection::open(file).with_context(|| format!("couldn't open {}", file.display()))?;
+    db.busy_timeout(Duration::from_secs(5))?;
+    db.pragma_update(None, "journal_mode", "WAL")?;
+    db.pragma_update(None, "foreign_keys", "ON")?;
+    db.set_prepared_statement_cache_capacity(64);
+    Ok(db)
+}
+
+/// A library only to be read, such as one in a `.muse`.
+pub(crate) fn connect_to_read(file: &Path) -> Result<Connection> {
+    with_vectors();
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    Ok(Connection::open_with_flags(file, flags)?)
+}
+
+/// Has every connection made after this come with sqlite-vec.
+fn with_vectors() {
     static VECTORS: Once = Once::new();
     VECTORS.call_once(|| {
         // SAFETY: sqlite-vec's entry point has the signature SQLite calls extensions with; the
@@ -62,28 +80,30 @@ pub fn connect(file: &Path) -> Result<Connection> {
             ffi::sqlite3_auto_extension(Some(std::mem::transmute::<*const (), Entry>(entry)));
         }
     });
-    let db = Connection::open(file).with_context(|| format!("couldn't open {}", file.display()))?;
-    db.busy_timeout(Duration::from_secs(5))?;
-    db.pragma_update(None, "journal_mode", "WAL")?;
-    db.pragma_update(None, "foreign_keys", "ON")?;
-    db.set_prepared_statement_cache_capacity(64);
-    Ok(db)
 }
 
 fn has_opened(db: &Connection) -> rusqlite::Result<bool> {
     Ok(db.table_exists(None, "settings")? && setting(db, OPENED)?.is_some())
 }
 
-/// Page for page, since `VACUUM INTO` can renumber the rows sqlite-vec finds its vectors by.
 fn back_up(db: &Connection, to: &Path) -> Result<()> {
     let partial = to.with_extension("partial");
     if partial.exists() {
         std::fs::remove_file(&partial)?;
     }
-    let mut copy = Connection::open(&partial)?;
-    Backup::new(db, &mut copy)?.run_to_completion(1000, Duration::ZERO, None)?;
-    copy.close().map_err(|(_, e)| e)?;
+    snapshot(db, &partial)?;
     std::fs::rename(&partial, to)?;
+    Ok(())
+}
+
+/// Copies the whole database as it is now to a file that isn't there yet. Page for page, since
+/// `VACUUM INTO` can renumber the rows sqlite-vec finds its vectors by.
+pub(crate) fn snapshot(db: &Connection, to: &Path) -> Result<()> {
+    let mut copy = Connection::open(to)?;
+    Backup::new(db, &mut copy)?.run_to_completion(1000, Duration::ZERO, None)?;
+    // So it's one file, and can be read from where nothing can be written.
+    copy.pragma_update(None, "journal_mode", "DELETE")?;
+    copy.close().map_err(|(_, e)| e)?;
     Ok(())
 }
 

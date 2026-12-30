@@ -46,10 +46,13 @@ export async function run(...what) {
 }
 
 function start(command, args, dir, input = '', env = {}) {
+  // Each has its own temporary folder, so what's left in it can be compared.
+  const TMPDIR = path.join(dir, 'tmp');
+  fs.mkdirSync(TMPDIR, { recursive: true });
   return new Promise((done, fail) => {
     const child = spawn(command, args, {
       timeout: 120_000,
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', NODE_PATH: path.join(repo, 'node_modules'), MUSE_USER_DATA_DIR: dir, MUSE_REPO: repo, ...env },
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', NODE_PATH: path.join(repo, 'node_modules'), MUSE_USER_DATA_DIR: dir, MUSE_REPO: repo, TMPDIR, ...env },
     });
     let out = '', err = '';
     // Whole characters, wherever the pieces are cut.

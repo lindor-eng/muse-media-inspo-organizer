@@ -11,7 +11,12 @@ import Database from 'better-sqlite3';
 import * as sqliteVec from 'sqlite-vec';
 import { initDatabase } from '../../../src/main/database/connection';
 import { loadSimilarityPrefs, saveSimilarityPrefs } from '../../../src/main/database/similarity-prefs';
-import { extractAndStoreColors } from '../../../src/main/color-extractor';
+import { sent } from './electron';
+import { backfillMissingPalettes, extractAndStoreColors } from '../../../src/main/color-extractor';
+import { clearDragStaging, isStagedDragPath, startDragOut } from '../../../src/main/drag-out';
+import { exportLibrary } from '../../../src/main/library-export';
+import { applyImport, cancelImport, inspectImport } from '../../../src/main/library-import';
+import { sweepTrash } from '../../../src/main/trash-sweeper';
 import { importFiles, importFromBuffer, importFromUrl } from '../../../src/main/importer';
 import { autoTagImage, CAPTIONS_VERSION } from '../../../src/main/ai/auto-tagger';
 import { imagesNeedingCaptionUpgrade } from '../../../src/main/ai/caption-sweep';
@@ -33,7 +38,7 @@ type Handler = (event: unknown, ...args: never[]) => unknown;
 
 function handlers(db: Database.Database): Map<string, Handler> {
   const all = new Map<string, Handler>();
-  registerIpcHandlers(db, { handle: (name: string, handler: Handler) => all.set(name, handler) } as never);
+  const hooks = registerIpcHandlers(db, { handle: (name: string, handler: Handler) => all.set(name, handler) } as never);
   const add = (name: string, does: (...args: never[]) => unknown) => all.set(name, (_, ...args) => does(...args));
   // Only the colours: nothing uses the rows' own ids.
   const colors = all.get('colors:getForImage')!;
@@ -76,6 +81,76 @@ function handlers(db: Database.Database): Map<string, Handler> {
   });
   add('ai:upgrade', async () => { let last: unknown = null; const done = await upgradeEmbeddingIndexIfNeeded(db, (c, t) => { last = [c, t]; }); return { done: done && [done.reembedded, done.total], last }; });
   add('ai:outdated', () => imagesNeedingCaptionUpgrade(db, CAPTIONS_VERSION));
+  // The app as a whole, with what it told the window.
+  const totals = ({ results, bundles, emptySources, ...rest }: Awaited<ReturnType<typeof importFiles>>) => ({ results, bundles, emptySources: emptySources.length, ...rest });
+  add('app:import', async (paths: string[], folder: string | null) => totals((await all.get('import:files')!(null, paths as never, folder as never)) as never));
+  add('app:address', (url: string, folder: string | null) => all.get('import:url')!(null, url as never, folder as never));
+  add('app:bytes', (base64: string, filename: string, folder: string | null) => all.get('import:buffer')!(null, { bytes: Buffer.from(base64, 'base64'), filename } as never, folder as never));
+  add('app:captured', (base64: string, filename: string) => hooks.importCaptured(Buffer.from(base64, 'base64'), filename));
+  add('app:reanalyze', async (ids: string[]) => { await all.get('ai:reanalyzeImages')!(null, ids as never); return null; });
+  add('app:reanalyzeAll', () => (all.get('ai:reanalyzeAll')!(null) as { queued: number }).queued);
+  add('app:upgradeCaptions', () => hooks.queueCaptionUpgradeIfNeeded());
+  add('app:palettes', async () => { await backfillMissingPalettes(db); return null; });
+  add('app:sweep', () => sweepTrash(db));
+  add('app:wait', async () => {
+    for (let quiet = 0, last = sent.length; quiet < 8; await new Promise((r) => setTimeout(r, 100))) {
+      quiet = sent.length === last ? quiet + 1 : 0;
+      last = sent.length;
+    }
+    return null;
+  });
+  add('app:events', () => sent.splice(0).map(([channel, payload]) => {
+    const { current, total, status } = (payload ?? {}) as { current: number; total: number; status: string };
+    if (channel === 'import:progress') return ['import', describeImportStatus(payload as never)];
+    if (channel === 'autotag:progress') return ['tagging', current, total, status];
+    if (channel === 'embedding:progress') return ['indexing', current, total, status];
+    if (channel === 'library:import:dropped') return ['bundle', payload];
+    return [channel === 'files-imported' ? 'changed' : channel];
+  }));
+  add('test:pause', async (ms: number) => { await new Promise((r) => setTimeout(r, ms)); return null; });
+  add('test:sql', (sql: string) => { db.exec(sql); return null; });
+
+  const hash = (bytes: Buffer) => crypto.createHash('sha256').update(bytes).digest('hex');
+  const dated = (ms: number) => (ms > Date.now() - 5000 ? 'just now' : Math.round(ms));
+  add('drag', async (ids: string[]) => {
+    let drag: { files: string[]; icon: { png: Buffer } } | null = null;
+    await startDragOut({ startDrag: (item: never) => { drag = item; } } as never, ids.map((id) => all.get('images:getById')!(null, id as never)).filter(Boolean) as never);
+    if (!drag) return null;
+    const { files, icon } = drag as { files: string[]; icon: { png: Buffer } };
+    return { files, picture: hash(icon.png), about: files.map((f) => [path.basename(f), hash(fs.readFileSync(f)), dated(fs.statSync(f).mtimeMs)]) };
+  });
+  add('drag:holds', (file: string) => isStagedDragPath(file));
+  add('drag:clear', () => { clearDragStaging(); return null; });
+
+  let session = '';
+  const steps = (events: { phase: string }[]) => {
+    // Exporting, it says it's finishing before it starts on the files.
+    const order = ['snapshot', 'archive', 'extract', 'inspect', 'apply', 'finalize'];
+    return events.sort((a, b) => order.indexOf(a.phase) - order.indexOf(b.phase));
+  };
+  const scratch = () => fs.readdirSync(process.env.TMPDIR!).filter((n) => /^muse-(im|ex)port-/.test(n)).length;
+  add('bundle:export', async (to: string) => {
+    const said: { phase: string }[] = [];
+    const { originalsCount, thumbnailsCount, bytes } = await exportLibrary(db, to, (p) => said.push(p));
+    return { originals: originalsCount, thumbnails: thumbnailsCount, whole: bytes === fs.statSync(to).size, steps: steps(said), scratch: scratch() };
+  });
+  add('bundle:inspect', async (file: string) => {
+    const said: { phase: string }[] = [];
+    const found = await inspectImport(db, file, (p) => said.push(p));
+    session = found.sessionId;
+    const picture = (url: string | null) => (url ? hash(Buffer.from(url.split(',')[1], 'base64')) : null);
+    return { total: found.totalIncoming, new: found.newCount, steps: steps(said), duplicates: found.duplicates.map((d) => ({
+      hash: d.hash, filename: d.filename, localId: d.localId,
+      incoming: [d.incomingTitle, d.incomingFolderName, d.incomingTagNames, d.incomingIsTrashed, picture(d.incomingThumbDataUrl)],
+      local: [d.localTitle, d.localFolderName, d.localTagNames, d.localIsTrashed, picture(d.localThumbDataUrl)] })) };
+  });
+  add('bundle:apply', async (replace: string[]) => {
+    const said: { phase: string }[] = [];
+    const done = await applyImport(db, { sessionId: session, decisions: Object.fromEntries(replace.map((h) => [h, 'replace' as const])) }, (p) => said.push(p));
+    return { ...done, steps: steps(said) };
+  });
+  // It leaves a bundle it couldn't read unpacked, which the Rust one doesn't.
+  add('bundle:cancel', () => { cancelImport(session); return 0; });
   add('status', (status) => describeImportStatus(status));
   add('duration', (ms: number | null) => formatDuration(ms));
   add('video:length', (file: string) => probeDurationMs(file));
@@ -87,6 +162,7 @@ function handlers(db: Database.Database): Map<string, Handler> {
 }
 
 function fill(value: unknown, results: unknown[]): unknown {
+  if (typeof value === 'string' && value.startsWith('@/')) return path.join(process.env.MUSE_USER_DATA_DIR!, value.slice(2));
   if (typeof value === 'string' && value.startsWith('$')) {
     const [n, ...keys] = value.slice(1).split('.');
     return keys.reduce((from, key) => (from as Record<string, unknown>)[key], results[Number(n)]);
@@ -103,7 +179,7 @@ function dump(db: Database.Database): unknown {
   const rows: Record<string, unknown> = {};
   for (const { type, name } of schema) {
     if (type !== 'table' || inner.test(name) || name === 'images_fts') continue;
-    const order = name === 'image_embeddings' ? 'image_id' : name === 'settings' ? 'key' : 'rowid';
+    const order = name === 'image_embeddings' ? '(SELECT rowid FROM images WHERE id = image_id), image_id' : name === 'settings' ? 'key' : 'rowid';
     rows[name] = db.prepare(`SELECT * FROM ${name} ORDER BY ${order}`).all();
   }
   const columns = (db.prepare('PRAGMA table_info(images)').all() as { name: string }[]).map((c) => c.name);
@@ -188,7 +264,7 @@ async function main(): Promise<void> {
         const handler = all.get(name as string);
         if (!handler) throw new Error('1.6.0 has no such thing');
         // Some of 1.6.0's promises never settle; without the timer Node would just quit.
-      const never = new Promise((_, no) => setTimeout(() => no(new Error('never finished')), 8000).unref());
+      const never = new Promise((_, no) => setTimeout(() => no(new Error('never finished')), name === 'app:wait' ? 60_000 : 8000).unref());
       const alive = setInterval(() => {}, 1000);
       result = (await Promise.race([handler(null, ...(args as never[])), never]).finally(() => clearInterval(alive))) ?? null;
       } catch (err) {

@@ -668,17 +668,12 @@ pub fn similar(db: &Connection, ollama: &Ollama, id: &str, by_color: bool) -> Re
     let mut source_hues = hues_of(&source);
     if by_color && let Some(thumbnail) = source.thumbnail_path.as_ref().filter(|p| !p.is_empty()) {
         // Older libraries can be without these.
-        let picture = Source::File(Path::new(thumbnail));
-        let index = || color_index::compute(picture);
         if colors.is_empty() {
-            images::set_colors(db, id, &palette::extract(picture))?;
-            if let Some(index) = index() {
-                images::set_color_index(db, id, &index)?;
-            }
+            palette::store(db, id, Path::new(thumbnail))?;
             colors = palette_of(db, id)?;
         }
         if source_hues.first.is_none()
-            && let Some(index) = index()
+            && let Some(index) = color_index::compute(Source::File(Path::new(thumbnail)))
         {
             images::set_color_index(db, id, &index)?;
             source_hues = hues(
