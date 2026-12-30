@@ -113,6 +113,7 @@ pub fn compute(source: Source) -> Option<ColorIndex> {
         resize: Some(resize),
         on_white: true,
         grey: false,
+        wide: false,
     };
     let image = pixels(source, steps).ok()?;
     if image.channels < 3 {

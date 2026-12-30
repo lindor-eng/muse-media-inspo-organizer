@@ -400,13 +400,19 @@ impl<'a> Image<'a> {
         self.derive(|v, i, o| unsafe { (v.vips_cast)(i, o, format, END) })
     }
     /// To sRGB (P3 for 16-bit pictures), from the picture's own profile.
-    pub fn icc_embedded(&self) -> Result<Self> {
+    /// From its own profile, to Display P3 if `wide`.
+    pub fn icc_embedded(&self, wide: bool) -> Result<Self> {
         let depth: c_int = if self.is_16_bit() { 16 } else { 8 };
+        let to = if wide {
+            c"p3".as_ptr()
+        } else {
+            self.processing_profile()
+        };
         self.derive(|v, i, o| unsafe {
             (v.vips_icc_transform)(
                 i,
                 o,
-                self.processing_profile(),
+                to,
                 c"embedded".as_ptr(),
                 1 as c_int,
                 c"depth".as_ptr(),

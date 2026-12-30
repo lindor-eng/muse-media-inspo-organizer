@@ -16,6 +16,7 @@ pub fn compute(source: Source) -> Option<u64> {
             resize: Some(resize),
             grey: true,
             on_white: false,
+            wide: false,
         },
     )
     .ok()?;

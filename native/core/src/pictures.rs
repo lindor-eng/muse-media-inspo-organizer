@@ -35,6 +35,8 @@ pub struct Steps {
     pub resize: Option<Resize>,
     pub on_white: bool,
     pub grey: bool,
+    /// Keeps colours beyond sRGB, for pictures whose profile has them.
+    pub wide: bool,
 }
 
 pub struct Pixels {
@@ -42,6 +44,8 @@ pub struct Pixels {
     pub height: usize,
     pub channels: usize,
     pub data: Vec<u8>,
+    /// Display P3 rather than sRGB.
+    pub wide: bool,
 }
 
 /// The size in the file, before any rotation it asks for.
@@ -64,15 +68,16 @@ pub fn save_thumbnail(source: Source, to: &Path) -> Result<()> {
             ..Default::default()
         },
     )?
+    .0
     .save_webp(to, 80)
 }
 
 pub fn png(source: Source, steps: Steps) -> Result<Vec<u8>> {
-    process(source, steps)?.png()
+    process(source, steps)?.0.png()
 }
 
 pub fn pixels(source: Source, steps: Steps) -> Result<Pixels> {
-    let mut image = process(source, steps)?;
+    let (mut image, wide) = process(source, steps)?;
     if steps.grey {
         image = image.first_band()?;
     }
@@ -84,6 +89,7 @@ pub fn pixels(source: Source, steps: Steps) -> Result<Pixels> {
         height: image.height() as usize,
         channels: image.bands() as usize,
         data: image.pixels()?,
+        wide,
     })
 }
 
@@ -137,7 +143,8 @@ fn reload(kind: Kind, shrink: f64) -> Option<Reload> {
     }
 }
 
-fn process(source: Source, steps: Steps) -> Result<Image> {
+/// Also says whether it came out in Display P3.
+fn process(source: Source, steps: Steps) -> Result<(Image, bool)> {
     let (mut image, kind) = Image::open(source)?;
     let (mut h, mut v) = (1.0, 1.0);
     if let Some(to) = steps.resize {
@@ -148,10 +155,12 @@ fn process(source: Source, steps: Steps) -> Result<Image> {
         (h, v) = shrink(image.width(), image.height(), to);
     }
 
+    let mut wide = false;
     if image.has_profile() && !matches!(image.interpretation(), LABS | GREY16) {
         // A broken profile is ignored, as if there were none.
-        if let Ok(converted) = image.icc_embedded() {
+        if let Ok(converted) = image.icc_embedded(steps.wide) {
             image = converted;
+            wide = steps.wide;
         }
     } else if image.interpretation() == CMYK {
         image = image.icc_from_cmyk()?;
@@ -188,5 +197,5 @@ fn process(source: Source, steps: Steps) -> Result<Image> {
     if image.interpretation() != SRGB {
         image = image.colourspace(SRGB)?;
     }
-    Ok(image)
+    Ok((image, wide))
 }

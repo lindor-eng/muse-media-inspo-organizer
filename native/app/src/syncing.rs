@@ -36,7 +36,7 @@ pub fn dot(tone: (u32, u32), text: impl IntoElement) -> Div {
         .gap(r(6.))
         .text_color(c(tone.0))
         .child(div().size(r(7.)).rounded_full().flex_none().bg(c(tone.1)))
-        .child(text)
+        .child(div().min_w_0().child(text))
 }
 
 pub const GOOD: (u32, u32) = (GREEN_300, GREEN_500);
@@ -131,7 +131,13 @@ fn peer_line(peer: &PeerState, window: &mut Window, cx: &mut gpui::App) -> Div {
         .justify_between()
         .gap(r(12.))
         .child(line(name).sm().text_color(c(GRAY_200)))
-        .child(div().flex_none().max_w(relative(0.6)).child(status))
+        .child(
+            div()
+                .flex_none()
+                .max_w(relative(0.6))
+                .text_right()
+                .child(status),
+        )
 }
 
 impl SyncIndicator {

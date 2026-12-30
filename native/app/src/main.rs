@@ -4,8 +4,10 @@
 
 mod assets;
 mod choices;
+mod details;
 #[cfg(feature = "driver")]
 mod driver;
+mod focus;
 mod grid;
 mod input;
 mod menus;
@@ -15,6 +17,7 @@ mod pictures;
 mod platform;
 mod shell;
 mod sidebar;
+mod similar;
 mod store;
 mod syncing;
 mod theme;

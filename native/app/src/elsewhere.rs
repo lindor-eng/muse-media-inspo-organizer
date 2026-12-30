@@ -1,7 +1,7 @@
 //! Windows' own pieces, still to be written. Until then the window opens without them.
 
 use futures::channel::mpsc::{UnboundedReceiver, unbounded};
-use gpui::{App, Entity, Pixels, Size, Window};
+use gpui::{App, Bounds, Entity, Pixels, Size, Window};
 
 use super::Drag;
 use crate::store::Store;
@@ -25,3 +25,18 @@ pub fn show_about() {}
 pub fn bring_all_to_front() {}
 
 pub fn prepare() {}
+
+pub fn choose(
+    _: Vec<String>,
+    _: usize,
+    _: Bounds<Pixels>,
+    _: f32,
+    _: &mut Window,
+    _: &mut App,
+    _: impl FnOnce(usize, &mut App) + 'static,
+) {
+}
+
+pub fn short_date(sqlite: &str) -> String {
+    sqlite.chars().take(10).collect()
+}

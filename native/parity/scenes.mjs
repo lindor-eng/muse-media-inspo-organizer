@@ -5,7 +5,21 @@ export const right = (x, y) => click(x, y, { right: true });
 export const wait = (ms) => ({ do: 'wait', ms });
 export const shot = (name) => ({ shot: name });
 export const key = (key) => ({ do: 'key', key });
-export const type = (text) => ({ do: 'type', text });
+export const text = (text) => ({ do: 'type', text });
+const over = (x, y) => ({ do: 'over', x, y });
+const drop = (x, y, what = {}) => ({ do: 'drop', x, y, ...what });
+const holding = (...steps) => [{ do: 'hold', keys: 'cmd' }, wait(100), ...steps, { do: 'hold', keys: '' }, wait(100)];
+/** Boards are dragged by the page in 1.6.0 and by the mouse here. */
+const reorder = (x, from, tos) => [
+  { old: { do: 'own', type: 'dragstart', x, y: from }, new: { do: 'down', x, y: from } }, wait(50),
+  ...tos.flatMap((y) => [{ old: { do: 'own', type: 'dragover', x, y }, new: { do: 'move', x, y } }, wait(300)]),
+];
+const letGo = (x, y) => ({ old: { do: 'own', type: 'dragend', x, y }, new: { do: 'up', x, y } });
+const tell = (channel, value) => ({ do: 'tell', channel, value });
+const syncing = (peer) => ({
+  enabled: true, name: 'Desk Mac', deviceId: 'me', paired: true, listening: true, error: null, nearby: [], outgoingPair: null, incomingPair: null,
+  peers: [{ deviceId: 'a', name: 'Studio Mac', online: true, status: 'idle', progress: null, sending: false, lastSyncedAt: 1767225600000, error: null, ...peer }],
+});
 /** Nothing there to be hovered. */
 const away = [{ do: 'move', x: 700, y: 20 }, wait(300)];
 const start = [wait(1500), ...away];
@@ -20,7 +34,7 @@ export const scenes = [
     ...right(90, 141), wait(200), shot('trash-menu'), key('escape'), ...click(700, 20), wait(200),
     ...click(60, 183), wait(400), ...away, shot('boards-collapsed'),
     ...click(60, 183), wait(500), ...right(...board), wait(200), shot('board-menu'),
-    ...click(140, 230), wait(300), shot('renaming'), type('Screens'), key('enter'), wait(500), ...away, shot('renamed'),
+    ...click(140, 230), wait(300), shot('renaming'), text('Screens'), key('enter'), wait(500), ...away, shot('renamed'),
   ] },
   { name: 'empty', steps: [...start, ...click(100, 309), wait(600), ...away, shot('empty'), { do: 'move', x: 212, y: 24 }, wait(500), shot('help')] },
   { name: 'cards', steps: [
@@ -28,10 +42,60 @@ export const scenes = [
     { do: 'hold', keys: 'cmd' }, wait(200), shot('picking'),
     ...click(400, 150), ...click(730, 150), ...away, shot('picked'), { do: 'hold', keys: '' }, wait(200),
     ...right(730, 150), wait(300), shot('menu-many'),
-    ...click(790, 192), wait(300), shot('menu-tags'), type('po'), wait(300), shot('menu-suggestions'),
+    ...click(790, 192), wait(300), shot('menu-tags'), text('po'), wait(300), shot('menu-suggestions'),
     key('escape'), wait(200), shot('menu-escaped'), ...click(700, 20), wait(200),
     ...right(1000, 700), wait(300), shot('menu-low'),
   ] },
-  { name: 'sizes', steps: [...start, key('='), key('='), key('='), wait(500), shot('bigger'), ...Array(7).fill(key('-')), wait(700), shot('smallest'), ...click(1200, 24), type('water'), wait(200), shot('typed')] },
+  { name: 'sizes', steps: [...start, key('='), key('='), key('='), wait(500), shot('bigger'), ...Array(7).fill(key('-')), wait(700), shot('smallest'), ...click(1200, 24), text('water'), wait(200), shot('typed')] },
   { name: 'drops', steps: [...start, { do: 'over', x: 700, y: 400 }, wait(400), shot('over'), { do: 'leave' }, wait(400), shot('left')] },
+  { name: 'moving', steps: [
+    ...start, { do: 'carry', x: 400, y: 150 }, over(100, 245), wait(300), shot('carrying'), drop(100, 245), wait(500), ...away,
+    ...holding(...click(680, 150), ...click(900, 150)), { do: 'carry', x: 900, y: 150 }, over(100, 277), wait(300), drop(100, 277), wait(500), ...away, shot('moved'),
+    ...reorder(100, 309, [277, 250, 240]), shot('reordering'), letGo(100, 240), wait(500), ...away, shot('reordered'),
+  ] },
+  { name: 'tidying', steps: [
+    // One tagged with a new tag, two with an old one, three trashed one way or another.
+    ...start, ...right(730, 150), ...click(790, 160), wait(200), text('Brand new'), key('enter'), wait(500), key('escape'), ...click(700, 20), wait(300), ...away, shot('tagged'),
+    ...holding(...click(680, 150), ...click(900, 150)), ...right(900, 150), ...click(960, 192), wait(200), text('POSTER'), key('enter'), wait(500), ...click(700, 20), ...away, shot('tagged-many'),
+    ...right(430, 360), wait(200), shot('menu-one'), key('escape'), ...click(700, 20), wait(200),
+    ...holding(...click(680, 150), ...click(900, 150)), ...right(900, 150), ...click(960, 295), wait(500), ...away, shot('trashed'),
+    ...click(90, 141), wait(500), ...right(350, 150), wait(200), shot('menu-trashed'), ...click(410, 160), wait(500), ...away, shot('restored'),
+    ...right(90, 141), wait(200), ...click(150, 193), wait(500), ...away, shot('emptied'),
+  ] },
+  { name: 'boards', steps: [...start, ...click(...board), wait(400), ...right(...board), wait(200), ...click(150, 265), wait(600), ...away, shot('board-deleted'),
+    ...click(90, 141), wait(400), ...right(90, 141), wait(200), ...click(150, 161), wait(500), ...away, shot('all-restored')] },
+  { name: 'importing', steps: [
+    ...start, ...click(100, 277), wait(500),
+    drop(700, 400, { files: ['$PICTURES'] }), wait(6000), ...away, shot('imported'), wait(5000), shot('banner-gone'),
+    drop(700, 400, { addresses: ['$WEB/one.png'] }), wait(1000), { do: 'paste', text: '$WEB/two.png' }, wait(1000), { do: 'paste', text: 'only words' }, wait(500),
+  ] },
+  { name: 'finding', ai: true, steps: [...start, ...click(1200, 24), text('neon poster'), key('enter'), wait(1000), ...away, shot('found'), ...Array(11).fill(key('backspace')), wait(500), shot('cleared')] },
+  { name: 'toasts', steps: [
+    ...start, tell('autotag:progress', { current: 2, total: 9, status: 'Tagging' }), wait(700), shot('ai-toast'),
+    tell('sync:summary', { deviceId: 'a', name: 'Studio Mac', added: 12, removed: 1, changed: 3 }), wait(500), shot('both-toasts'), wait(5500), shot('ai-only'),
+    tell('embedding:progress', { current: 9, total: 9, status: 'Done' }), wait(1000), shot('ai-done'), wait(3000), shot('no-toasts'),
+  ] },
+  { name: 'syncing', steps: [
+    ...start, tell('sync:state', syncing({ status: 'syncing', progress: { done: 3, total: 20 } })), wait(600), shot('receiving'),
+    { do: 'move', x: 159, y: 24 }, wait(500), shot('receiving-card'), ...away,
+    tell('sync:state', syncing({ status: 'error', error: 'Couldn’t reach Studio Mac' })), wait(600), shot('sync-failing'), { do: 'move', x: 159, y: 24 }, wait(500), shot('sync-failing-card'), ...away,
+    tell('sync:state', syncing({})), wait(2500), shot('synced'),
+  ] },
+  { name: 'focus', ai: true, steps: [
+    ...start, ...click(680, 150), wait(1500), ...away, shot('focus'),
+    { do: 'scroll', x: 600, y: 300, by: -200 }, wait(400), shot('zoomed'), { do: 'down', x: 600, y: 300 }, { do: 'move', x: 700, y: 340 }, { do: 'up', x: 700, y: 340 }, ...away, shot('panned'),
+    key('right'), wait(1000), shot('next'), key('left'), wait(800), key('cmd-c'), wait(600), shot('copied'), wait(2200),
+    ...click(500, 810), wait(1000), ...away, shot('followed'), ...click(300, 810), wait(1000), ...away, shot('followed-back'),
+    key('escape'), wait(600), shot('closed'),
+  ] },
+  { name: 'strip', ai: true, steps: [
+    ...start, ...click(680, 150), wait(1200), ...click(1075, 745), wait(1000), ...away, shot('by-color'), ...click(1075, 745), wait(1000),
+    { do: 'choose', x: 380, y: 745, n: 0 }, wait(1000), ...away, shot('strict'), { do: 'choose', x: 380, y: 745, n: 2 }, wait(1000), ...away, shot('narrow'),
+    ...click(458, 746), wait(400), ...away, shot('suggestions'), ...click(700, 600), wait(300), ...away, shot('suggestions-gone'),
+  ] },
+  { name: 'no-ai', steps: [...start, ...click(680, 150), wait(1000), ...away, shot('no-ai')] },
+  { name: 'details', steps: [
+    ...start, ...click(680, 150), wait(1000), ...click(1200, 105), wait(300), ...away, shot('titling'), text(' more'), key('enter'), wait(500), shot('titled'),
+    ...click(1379, 137), wait(300), text(' and words'), ...away, shot('describing'), key('enter'), wait(500), ...away, shot('described'),
+  ] },
 ];

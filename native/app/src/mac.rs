@@ -8,7 +8,7 @@
 use std::path::PathBuf;
 
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
-use gpui::{App, AppContext as _, Entity, Pixels, Point, Size, Window, point, px, size};
+use gpui::{App, AppContext as _, Bounds, Entity, Pixels, Point, Size, Window, point, px, size};
 use muse_core::drag;
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
@@ -18,11 +18,14 @@ use objc2::{
 use objc2_app_kit::{
     NSApplication, NSAutoresizingMaskOptions, NSDragOperation, NSDraggingContext,
     NSDraggingDestination, NSDraggingInfo, NSDraggingItem, NSDraggingSession, NSDraggingSource,
-    NSEvent, NSImage, NSPasteboard, NSPasteboardTypeFileURL, NSPasteboardTypeHTML,
-    NSPasteboardTypePNG, NSPasteboardTypeString, NSPasteboardTypeTIFF, NSPasteboardTypeURL,
-    NSPasteboardWriting, NSView, NSWindow, NSWindowStyleMask,
+    NSEvent, NSFont, NSImage, NSMenu, NSMenuItem, NSPasteboard, NSPasteboardTypeFileURL,
+    NSPasteboardTypeHTML, NSPasteboardTypePNG, NSPasteboardTypeString, NSPasteboardTypeTIFF,
+    NSPasteboardTypeURL, NSPasteboardWriting, NSView, NSWindow, NSWindowStyleMask,
 };
-use objc2_foundation::{NSArray, NSData, NSPoint, NSRect, NSSize, NSString, NSURL, NSUserDefaults};
+use objc2_foundation::{
+    NSArray, NSCalendar, NSData, NSDateComponents, NSDateFormatter, NSLocale, NSPoint, NSRect,
+    NSRunLoop, NSSize, NSString, NSURL, NSUserDefaults,
+};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use super::{Drag, Dropped, Web};
@@ -294,7 +297,7 @@ pub fn drag_out(
         store.carrying = Some((first, ids.clone()));
         let images: Vec<_> = ids
             .iter()
-            .filter_map(|id| store.image(id))
+            .filter_map(|id| store.any_image(id))
             .map(|image| (**image).clone())
             .collect();
         (images, store.muse.clone())
@@ -347,7 +350,111 @@ pub fn drag_out(
     .detach();
 }
 
+// MARK: - Pop-up menus
+
+thread_local! {
+    /// What a script chooses from the next one.
+    static CHOSEN: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
+#[cfg(feature = "driver")]
+pub fn will_choose(n: usize) {
+    CHOSEN.set(Some(n));
+}
+
+/// The menu a browser's `<select>` opens, over the control with the current choice in its place.
+/// `size` is the control's text size.
+pub fn choose(
+    names: Vec<String>,
+    at: usize,
+    over: Bounds<Pixels>,
+    size: f32,
+    window: &mut Window,
+    cx: &mut App,
+    then: impl FnOnce(usize, &mut App) + 'static,
+) {
+    if crate::driven() {
+        if let Some(n) = CHOSEN.take() {
+            then(n, cx);
+        }
+        return;
+    }
+    let view = view(window);
+    let size = size * f32::from(window.rem_size()) / 16.;
+    let cx = cx.to_async();
+    // From the run loop itself: the menu runs one of its own until it closes, and the window has to
+    // go on being drawn meanwhile.
+    let show = std::cell::RefCell::new(Some(move || {
+        let mtm = MainThreadMarker::new().expect("the window's thread");
+        let menu = NSMenu::new(mtm);
+        menu.setAutoenablesItems(false);
+        // SAFETY: any font will do.
+        unsafe { menu.setFont(Some(&NSFont::menuFontOfSize(f64::from(size)))) };
+        menu.setMinimumWidth(f64::from(f32::from(over.size.width)));
+        for (n, name) in names.iter().enumerate() {
+            let item = NSMenuItem::new(mtm);
+            item.setTitle(&NSString::from_str(name));
+            item.setTag(n as isize);
+            item.setState(if n == at { 1 } else { 0 });
+            menu.addItem(&item);
+        }
+        let height = view.bounds().size.height;
+        let place = NSPoint::new(
+            f64::from(f32::from(over.left())),
+            height - f64::from(f32::from(over.top())),
+        );
+        let current = menu.itemAtIndex(at as isize);
+        if menu.popUpMenuPositioningItem_atLocation_inView(current.as_deref(), place, Some(&view))
+            && let Some(item) = menu.highlightedItem()
+        {
+            let n = item.tag() as usize;
+            if n != at {
+                cx.update(|cx| then(n, cx));
+            }
+        }
+    }));
+    let block = block2::RcBlock::new(move || {
+        if let Some(show) = show.borrow_mut().take() {
+            show();
+        }
+    });
+    // SAFETY: the block runs once, on this thread, which is the one it was made on.
+    unsafe { NSRunLoop::currentRunLoop().performBlock(&block) };
+}
+
 // MARK: - Odds and ends
+
+/// "12/30/2026", as the computer's region has it, from how the library saves a time. 1.6.0 took those
+/// for local times, so it's the day as written.
+pub fn short_date(saved: &str) -> String {
+    let mut parts = saved
+        .get(..10)
+        .unwrap_or_default()
+        .split('-')
+        .map(|part| part.parse::<isize>().ok());
+    let (Some(Some(year)), Some(Some(month)), Some(Some(day))) =
+        (parts.next(), parts.next(), parts.next())
+    else {
+        return "Invalid Date".into();
+    };
+    let wanted = NSDateComponents::new();
+    wanted.setYear(year);
+    wanted.setMonth(month);
+    wanted.setDay(day);
+    let Some(date) = NSCalendar::currentCalendar().dateFromComponents(&wanted) else {
+        return "Invalid Date".into();
+    };
+    let format = NSDateFormatter::new();
+    // The region's own way, whatever has been changed about it in System Settings, as in 1.6.0.
+    let region = NSLocale::currentLocale().localeIdentifier();
+    let region = region.to_string();
+    let region = region.split('@').next().unwrap_or_default();
+    format.setLocale(Some(&NSLocale::localeWithLocaleIdentifier(
+        &NSString::from_str(region),
+    )));
+    format.setLocalizedDateFormatFromTemplate(&NSString::from_str("yMd"));
+    format.stringFromDate(&date).to_string()
+}
 
 /// Before anything is drawn: letters as thin as 1.6.0's, which asked for them without the
 /// thickening macOS adds to light text. GPUI only asks this one setting of the app's.

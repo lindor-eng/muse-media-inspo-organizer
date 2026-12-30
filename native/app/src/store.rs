@@ -7,10 +7,14 @@ use std::time::Duration;
 use anyhow::Result;
 use gpui::{AppContext as _, Bounds, Context, EventEmitter, Pixels, Task};
 use muse_core::Connection;
+use muse_core::ai::embeddings;
+use muse_core::ai::search::{self, NoneSimilar};
 use muse_core::db::folders::{self, Folder};
 use muse_core::db::images::{self, Counts, Filter, Image};
-use muse_core::db::tags::{self, Tag};
+use muse_core::db::similarity::{self, SimilarityPrefs};
+use muse_core::db::tags::{self, ImageTag, Tag};
 use muse_core::import::Progress;
+use muse_core::palette::PaletteColor;
 use muse_core::sync::engine::SyncState;
 use muse_core::{Event, Muse};
 
@@ -64,6 +68,26 @@ pub enum Section {
     Shortcuts,
 }
 
+#[derive(Clone)]
+pub struct Shown {
+    pub image: Arc<Image>,
+    pub colors: Vec<PaletteColor>,
+    pub tags: Vec<ImageTag>,
+}
+
+/// The strip under the open picture.
+#[derive(Default)]
+pub struct Alike {
+    pub matches: Vec<(Arc<Image>, f64)>,
+    pub finding: bool,
+    pub none: Option<NoneSimilar>,
+    /// Whether the picture had been indexed already.
+    pub indexed: Option<bool>,
+    /// How many others could have been found.
+    pub others: Option<usize>,
+    asked: u64,
+}
+
 pub struct Store {
     pub muse: Muse,
     user_data: PathBuf,
@@ -75,6 +99,14 @@ pub struct Store {
     /// Where on screen it opened from.
     pub opened_from: Option<Bounds<Pixels>>,
     pub closing: bool,
+    /// What's known of the open picture, and for a while after it closes.
+    pub shown: Option<Shown>,
+    pub alike: Alike,
+    /// Pictures come from, through the strip.
+    pub trail: Vec<Arc<Image>>,
+    pub likeness: SimilarityPrefs,
+    /// The strip puts colours first.
+    pub by_color: bool,
     /// Pictures picked with ⌘, in the order they were.
     pub picked: Vec<String>,
 
@@ -90,8 +122,6 @@ pub struct Store {
     pub searching: bool,
     /// Goes up with each request for pictures, so an older one's answer can't replace a newer's.
     asked: u64,
-    /// Goes up when a picture may have been described again behind the details panel's back.
-    pub described: u64,
 
     /// Our own pictures being dragged: the one under the pointer, and all of them.
     pub carrying: Option<(String, Vec<String>)>,
@@ -135,6 +165,11 @@ impl Store {
             open: None,
             opened_from: None,
             closing: false,
+            shown: None,
+            alike: Alike::default(),
+            trail: vec![],
+            likeness: SimilarityPrefs::default(),
+            by_color: false,
             picked: vec![],
             boards: vec![],
             images: vec![],
@@ -146,7 +181,6 @@ impl Store {
             query: String::new(),
             searching: false,
             asked: 0,
-            described: 0,
             carrying: None,
             incoming: false,
             over_board: None,
@@ -157,6 +191,11 @@ impl Store {
             ai_toast: false,
         };
         store.refresh(cx);
+        store.work(
+            cx,
+            |muse| Ok(similarity::load(&muse.connect()?)?),
+            |this, prefs, _| this.likeness = prefs.unwrap_or_default(),
+        );
         store
     }
 
@@ -211,6 +250,7 @@ impl Store {
     // MARK: - Reading
 
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.load_shown(cx);
         self.asked += 1;
         let (asked, view) = (self.asked, self.view.clone());
         self.work(
@@ -272,35 +312,212 @@ impl Store {
         }
     }
 
-    pub fn image(&self, id: &str) -> Option<&Arc<Image>> {
-        self.images.iter().find(|image| image.id == id)
+    /// One that needn't be in the view that's open.
+    pub fn any_image(&self, id: &str) -> Option<&Arc<Image>> {
+        self.shown
+            .iter()
+            .map(|shown| &shown.image)
+            .chain(&self.images)
+            .chain(self.alike.matches.iter().map(|(image, _)| image))
+            .chain(&self.trail)
+            .find(|image| image.id == id)
     }
 
     // MARK: - Getting about
 
     pub fn show(&mut self, view: View, cx: &mut Context<Self>) {
         self.view = view;
-        self.open = None;
+        self.leave(cx);
         self.load_images(cx);
         cx.notify();
     }
 
     pub fn open(&mut self, id: String, from: Option<Bounds<Pixels>>, cx: &mut Context<Self>) {
-        self.open = Some(id);
+        self.trail.clear();
+        self.turn_to(id, from, cx);
+    }
+
+    fn turn_to(&mut self, id: String, from: Option<Bounds<Pixels>>, cx: &mut Context<Self>) {
+        let other = self.open.as_ref() != Some(&id);
         self.opened_from = from;
         self.closing = false;
+        self.picked.clear();
+        if other {
+            if let Some(image) = self.any_image(&id).cloned() {
+                match &mut self.shown {
+                    Some(shown) => shown.image = image,
+                    None => {
+                        self.shown = Some(Shown {
+                            image,
+                            colors: vec![],
+                            tags: vec![],
+                        });
+                    }
+                }
+            }
+            self.open = Some(id);
+            self.load_shown(cx);
+            self.find_alike(cx);
+        }
+        cx.notify();
+    }
+
+    /// To one in the strip, with a way back.
+    pub fn follow(&mut self, id: String, from: Option<Bounds<Pixels>>, cx: &mut Context<Self>) {
+        if let Some(shown) = &self.shown {
+            self.trail.push(shown.image.clone());
+        }
+        let from = from.or(self.opened_from);
+        self.turn_to(id, from, cx);
+    }
+
+    pub fn go_back(&mut self, cx: &mut Context<Self>) {
+        if self.open.is_some()
+            && let Some(image) = self.trail.pop()
+        {
+            self.turn_to(image.id.clone(), None, cx);
+        }
+    }
+
+    /// To the one before or after in the grid.
+    pub fn step(&mut self, by: isize, cx: &mut Context<Self>) {
+        let at = |id: &String| self.images.iter().position(|image| image.id == *id);
+        let Some(at) = self.open.as_ref().and_then(at) else {
+            return;
+        };
+        let next = at
+            .checked_add_signed(by)
+            .and_then(|next| self.images.get(next));
+        if let Some(next) = next.map(|image| image.id.clone()) {
+            self.open(next, self.opened_from, cx);
+        }
+    }
+
+    /// The picture is on its way back to where it opened from; the details go at once.
+    pub fn start_closing(&mut self, cx: &mut Context<Self>) {
+        self.closing = true;
+        cx.notify();
+    }
+
+    pub fn close(&mut self, cx: &mut Context<Self>) {
+        self.leave(cx);
+        self.by_color = false;
         self.picked.clear();
         cx.notify();
     }
 
-    #[expect(dead_code, reason = "the focus view comes next")]
-    pub fn close(&mut self, cx: &mut Context<Self>) {
-        self.open = None;
-        self.opened_from = None;
-        self.closing = false;
-        self.picked.clear();
-        cx.notify();
+    /// Whatever is open isn't any more.
+    fn leave(&mut self, cx: &mut Context<Self>) {
+        if self.open.take().is_some() {
+            self.opened_from = None;
+            self.closing = false;
+            self.trail.clear();
+            self.find_alike(cx);
+        }
     }
+
+    /// Reads the open picture again.
+    fn load_shown(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.open.clone() else { return };
+        self.work(
+            cx,
+            {
+                let id = id.clone();
+                move |muse| {
+                    let db = muse.connect()?;
+                    images::get(&db, &id)?
+                        .map(|image| {
+                            Ok::<_, anyhow::Error>(Shown {
+                                image: Arc::new(image),
+                                colors: images::colors(&db, &id)?,
+                                tags: tags::for_image(&db, &id)?,
+                            })
+                        })
+                        .transpose()
+                }
+            },
+            move |this, shown, _| {
+                if this.open.as_ref() == Some(&id)
+                    && let Ok(Some(shown)) = shown
+                {
+                    this.shown = Some(shown);
+                }
+            },
+        );
+    }
+
+    // MARK: - Pictures alike
+
+    pub fn find_alike(&mut self, cx: &mut Context<Self>) {
+        let asked = self.alike.asked + 1;
+        self.alike = Alike {
+            asked,
+            finding: self.open.is_some(),
+            ..Default::default()
+        };
+        cx.notify();
+        let Some(id) = self.open.clone() else { return };
+        let by_color = self.by_color;
+        self.work(
+            cx,
+            {
+                let id = id.clone();
+                move |muse| Ok(embeddings::exists(&muse.connect()?, &id)?)
+            },
+            move |this, indexed, cx| {
+                if this.alike.asked != asked {
+                    return;
+                }
+                this.alike.indexed = indexed.ok();
+                this.work(
+                    cx,
+                    move |muse| search::similar(&muse.connect()?, muse.ollama(), &id, by_color),
+                    move |this, found, _| {
+                        if this.alike.asked != asked {
+                            return;
+                        }
+                        this.alike.finding = false;
+                        match found {
+                            Ok(found) => {
+                                this.alike.others = found.about.map(|about| about.others);
+                                this.alike.none = found.none.filter(|_| found.matches.is_empty());
+                                this.alike.matches = found
+                                    .matches
+                                    .into_iter()
+                                    .map(|(image, likeness)| (Arc::new(image), likeness))
+                                    .collect();
+                            }
+                            Err(e) => log::warn!("couldn't find similar pictures: {e:#}"),
+                        }
+                    },
+                );
+            },
+        );
+    }
+
+    pub fn set_by_color(&mut self, by_color: bool, cx: &mut Context<Self>) {
+        self.by_color = by_color;
+        self.find_alike(cx);
+    }
+
+    pub fn set_likeness(&mut self, changes: similarity::Changes, cx: &mut Context<Self>) {
+        let was = self.likeness;
+        self.likeness = SimilarityPrefs {
+            floor: changes.floor.unwrap_or(was.floor),
+            max_results: changes.max_results.unwrap_or(was.max_results),
+        };
+        cx.notify();
+        self.work(
+            cx,
+            move |muse| similarity::save(&muse.connect()?, changes),
+            move |this, saved, cx| {
+                this.likeness = saved.unwrap_or(was);
+                this.find_alike(cx);
+            },
+        );
+    }
+
+    // MARK: - Picking
 
     pub fn is_picked(&self, id: &str) -> bool {
         self.picked.iter().any(|picked| picked == id)
@@ -312,7 +529,7 @@ impl Store {
         } else {
             self.picked.push(id.into());
         }
-        self.open = None;
+        self.leave(cx);
         cx.notify();
     }
 
@@ -350,7 +567,7 @@ impl Store {
             move |muse| {
                 let db = muse.connect()?;
                 let mut found = vec![];
-                for hit in muse_core::ai::search::by_text(&db, muse.ollama(), &query, 20, false)? {
+                for hit in search::by_text(&db, muse.ollama(), &query, 20, false)? {
                     found.extend(images::get(&db, &hit.id)?.filter(|image| !image.is_trashed));
                 }
                 Ok(found)
@@ -467,9 +684,9 @@ impl Store {
 
     // MARK: - Changing what's there
 
-    fn close_any(&mut self, ids: &[String]) {
+    fn close_any(&mut self, ids: &[String], cx: &mut Context<Self>) {
         if self.open.as_ref().is_some_and(|open| ids.contains(open)) {
-            self.open = None;
+            self.leave(cx);
         }
     }
 
@@ -479,17 +696,17 @@ impl Store {
         ids: Vec<String>,
         cx: &mut Context<Self>,
         job: impl Fn(&Connection, &str) -> Result<()> + Send + 'static,
-        then: impl FnOnce(&mut Self, &[String]) + 'static,
+        then: impl FnOnce(&mut Self, &[String], &mut Context<Self>) + 'static,
     ) {
         let changed = ids.clone();
         self.change_then(
             cx,
             move |_, db| ids.iter().try_for_each(|id| job(db, id)),
-            move |this, _| {
+            move |this, cx| {
                 if changed.len() > 1 {
                     this.picked.clear();
                 }
-                then(this, &changed);
+                then(this, &changed, cx);
             },
         );
     }
@@ -534,7 +751,7 @@ impl Store {
             )?;
             Ok(())
         };
-        self.change_images(ids, cx, moved, |_, _| {});
+        self.change_images(ids, cx, moved, |_, _, _| {});
     }
 
     /// Adds a tag by name, making it if there's none.
@@ -570,8 +787,38 @@ impl Store {
                     this.picked.clear();
                     this.refresh(cx);
                 } else {
+                    this.load_shown(cx);
                     this.load_tags(cx);
                 }
+            },
+        );
+    }
+
+    /// The open picture's title or description.
+    pub fn describe(&mut self, id: String, changes: images::Changes, cx: &mut Context<Self>) {
+        if let Some(shown) = self.shown.as_mut().filter(|shown| shown.image.id == id) {
+            let image = Arc::make_mut(&mut shown.image);
+            if let Some(title) = &changes.title {
+                image.title.clone_from(title);
+            }
+            if let Some(alt_text) = &changes.alt_text {
+                image.alt_text.clone_from(alt_text);
+            }
+            cx.notify();
+        }
+        self.change(cx, move |_, db| {
+            images::update(db, &id, changes)?;
+            Ok(())
+        });
+    }
+
+    pub fn remove_tag(&mut self, id: String, tag: String, cx: &mut Context<Self>) {
+        self.work(
+            cx,
+            move |muse| Ok(tags::remove_from_image(&muse.connect()?, &id, &tag)?),
+            |this, _, cx| {
+                this.load_shown(cx);
+                this.load_tags(cx);
             },
         );
     }
@@ -585,7 +832,6 @@ impl Store {
                 if many {
                     this.picked.clear();
                 }
-                this.described += 1;
                 this.refresh(cx);
             },
         );

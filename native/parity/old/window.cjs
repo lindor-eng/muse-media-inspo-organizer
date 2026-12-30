@@ -1,11 +1,18 @@
 // Runs 1.6.0 with its window hidden, doing what `parity/window.mjs` sends it a line at a time.
-const { app, BrowserWindow, Menu } = require('electron');
+const { app, BrowserWindow, Menu, clipboard, ipcMain } = require('electron');
 const fs = require('node:fs');
 const readline = require('node:readline');
 
 app.setPath('userData', process.env.MUSE_USER_DATA_DIR);
 app.dock?.hide();
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
+
+// Files being dragged out would be a real drag, with the real pointer. It lasts until `drop`.
+// What someone has copied stays as it is.
+clipboard.writeImage = () => {};
+let carried;
+const handle = ipcMain.handle.bind(ipcMain);
+ipcMain.handle = (name, does) => handle(name, name === 'drag:start' ? () => new Promise((go) => { carried = go; }) : does);
 require('./main.cjs');
 
 const reply = (what) => process.stdout.write(`${JSON.stringify(what)}\n`);
@@ -43,6 +50,23 @@ const drag = (type, { x = 0, y = 0, addresses = [] }) => window.webContents.exec
   at.dispatchEvent(new DragEvent('${type}', { bubbles: true, cancelable: true, clientX: ${x}, clientY: ${y}, dataTransfer: data }));
 })()`);
 
+/** Files can only come from the browser itself. */
+const dragFiles = (type, { x, y, files }) => window.webContents.debugger.sendCommand('Input.dispatchDragEvent', { type, x, y, data: { items: [], files, dragOperationsMask: 1 } });
+
+/** One drag of the page's own from start to end, which goes on having the same data. */
+const own = (type, { x, y }) => window.webContents.executeJavaScript(`(() => {
+  if ('${type}' === 'dragstart') window.dragged = { data: new DataTransfer(), from: document.elementFromPoint(${x}, ${y}) };
+  const at = '${type}' === 'dragend' ? window.dragged.from : document.elementFromPoint(${x}, ${y});
+  at.dispatchEvent(new DragEvent('${type}', { bubbles: true, cancelable: true, clientX: ${x}, clientY: ${y}, dataTransfer: window.dragged.data }));
+})()`);
+
+/** As though it had been copied, leaving the real clipboard alone. */
+const paste = ({ text, file }) => window.webContents.executeJavaScript(`(() => {
+  const data = new DataTransfer();
+  ${file ? `data.items.add(new File([Uint8Array.from(atob('${fs.readFileSync(file).toString('base64')}'), (c) => c.charCodeAt(0))], 'image.png', { type: 'image/png' }));` : `data.setData('text/plain', ${JSON.stringify(text)});`}
+  document.activeElement.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }));
+})()`);
+
 let over;
 const does = {
   move: ({ x, y }) => window.webContents.sendInputEvent({ type: 'mouseMove', x, y, modifiers: [...held, ...(pressed ? ['leftButtonDown'] : [])] }),
@@ -65,14 +89,29 @@ const does = {
   // Heard over and over for as long as it's there.
   over: async (step) => { clearInterval(over); over = setInterval(() => drag('dragover', step), 50); await drag('dragenter', step); },
   leave: () => { clearInterval(over); return drag('dragleave', {}); },
-  drop: (step) => { clearInterval(over); return drag('drop', step); },
+  drop: async (step) => {
+    clearInterval(over);
+    if (step.files) for (const type of ['dragEnter', 'dragOver', 'drop']) await dragFiles(type, step);
+    else await drag('drop', step);
+    carried?.();
+    carried = null;
+  },
+  // The browser says a card is being dragged, once the mouse has moved far enough.
+  carry: (step) => own('dragstart', step),
+  own: ({ type, ...step }) => own(type, step),
+  paste,
+  choose: ({ x, y, n }) => window.webContents.executeJavaScript(`(() => {
+    const select = document.elementFromPoint(${x}, ${y}).closest('select');
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, select.options[${n}].value);
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`),
   wait: ({ ms }) => sleep(ms),
   shot: async ({ to }) => {
     const picture = await window.webContents.capturePage();
     fs.writeFileSync(to, picture.toPNG());
   },
   script: ({ code }) => window.webContents.executeJavaScript(code),
-  send: ({ channel, args = [] }) => window.webContents.send(channel, ...args),
+  tell: ({ channel, value }) => window.webContents.send(channel, value),
 };
 
 /** A menu item's own `click` finds no window, as this one is never in front. */
@@ -93,7 +132,7 @@ app.whenReady().then(async () => {
   await window.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
   // There's no AI here, which it says first of all.
   if (process.env.MUSE_KEEP_SETUP !== '1') {
-    await window.webContents.executeJavaScript(`[...document.querySelectorAll('button')].find((b) => b.textContent.includes('Continue without AI'))?.click()`);
+    await window.webContents.executeJavaScript(`[...document.querySelectorAll('button')].find((b) => /Continue without AI|Skip for now/.test(b.textContent))?.click()`);
     await sleep(300);
   }
   reply({ ready: window.getContentSize() });

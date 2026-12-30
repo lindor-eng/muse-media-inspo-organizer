@@ -10,10 +10,11 @@ use anyhow::{Context as _, Result, bail};
 use futures::StreamExt as _;
 use futures::channel::mpsc;
 use gpui::{
-    App, AsyncApp, Keystroke, Modifiers, ModifiersChangedEvent, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, OperatingSystem, Pixels, PlatformInput, Point, ScrollDelta,
-    ScrollEvent, WindowHandle, point, px,
+    App, AsyncApp, ClipboardItem, Image, ImageFormat, Keystroke, Modifiers, ModifiersChangedEvent,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, OperatingSystem, Pixels,
+    PlatformInput, Point, ScrollDelta, ScrollEvent, WindowHandle, point, px,
 };
+use muse_core::{Event, Work};
 use serde::Deserialize;
 
 use crate::platform::{Drag, Dropped, Web};
@@ -72,6 +73,30 @@ enum Step {
         #[serde(default)]
         addresses: Vec<String>,
     },
+    /// Starts dragging the card there.
+    Carry {
+        x: f32,
+        y: f32,
+    },
+    /// Pastes this rather than what's been copied.
+    Paste {
+        #[serde(default)]
+        text: String,
+        #[serde(default)]
+        file: Option<PathBuf>,
+    },
+    /// Clicks a pop-up menu's button and chooses this one of them.
+    Choose {
+        x: f32,
+        y: f32,
+        n: usize,
+    },
+    /// As though Muse had said it, by the name 1.6.0 gives it.
+    Tell {
+        channel: String,
+        #[serde(default)]
+        value: serde_json::Value,
+    },
     Wait {
         ms: u64,
     },
@@ -79,6 +104,36 @@ enum Step {
         to: PathBuf,
     },
     Quit,
+}
+
+#[derive(Deserialize)]
+struct Counted {
+    current: usize,
+    total: usize,
+    status: String,
+}
+
+fn event(channel: &str, value: serde_json::Value) -> Result<Event> {
+    let work = |value| {
+        let Counted {
+            current: done,
+            total,
+            status,
+        } = serde_json::from_value(value)?;
+        Ok::<_, anyhow::Error>(Work {
+            done,
+            total,
+            status,
+        })
+    };
+    Ok(match channel {
+        "sync:state" => Event::Sync(serde_json::from_value(value)?),
+        "sync:summary" => Event::Synced(serde_json::from_value(value)?),
+        "autotag:progress" => Event::Tagging(work(value)?),
+        "embedding:progress" => Event::Indexing(work(value)?),
+        "files-imported" => Event::LibraryChanged,
+        other => bail!("nothing here says {other}"),
+    })
 }
 
 struct Driver {
@@ -276,6 +331,54 @@ impl Driver {
                 self.drag(Drag::Dropped { at: at(x, y), what }, cx)?;
                 self.pressed = None;
                 self.drag(Drag::Ended, cx)?;
+            }
+            Step::Carry { x, y } => {
+                let press = MouseDownEvent {
+                    button: MouseButton::Left,
+                    position: at(x, y),
+                    modifiers,
+                    click_count: 1,
+                    first_mouse: false,
+                };
+                self.send(PlatformInput::MouseDown(press), cx)?;
+                for by in [4., 8., 12.] {
+                    let event = MouseMoveEvent {
+                        position: at(x + by, y),
+                        pressed_button: Some(MouseButton::Left),
+                        modifiers,
+                    };
+                    self.send(PlatformInput::MouseMove(event), cx)?;
+                }
+            }
+            Step::Paste { text, file } => {
+                let copied = match file {
+                    Some(file) => ClipboardItem::new_image(&Image::from_bytes(
+                        ImageFormat::Png,
+                        std::fs::read(file)?,
+                    )),
+                    None => ClipboardItem::new_string(text),
+                };
+                self.window
+                    .update(cx, |shell, _, cx| shell.pasted(&copied, cx))?;
+                self.frame(cx)?;
+            }
+            Step::Choose { x, y, n } => {
+                crate::platform::will_choose(n);
+                let press = MouseDownEvent {
+                    button: MouseButton::Left,
+                    position: at(x, y),
+                    modifiers,
+                    click_count: 1,
+                    first_mouse: false,
+                };
+                self.send(PlatformInput::MouseDown(press), cx)?;
+            }
+            Step::Tell { channel, value } => {
+                let event = event(&channel, value)?;
+                self.window.update(cx, |shell, _, cx| {
+                    shell.store().update(cx, |store, cx| store.heard(event, cx));
+                })?;
+                self.frame(cx)?;
             }
             Step::Wait { ms } => self.wait(ms, cx).await?,
             Step::Shot { to } => {

@@ -44,6 +44,7 @@ actions!(
         SelectTop,
         SelectBottom,
         NewLine,
+        Enter,
         Undo,
         Redo,
         Cut,
@@ -94,7 +95,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("cmd-shift-up", SelectTop, here),
         KeyBinding::new("cmd-shift-down", SelectBottom, here),
         KeyBinding::new("shift-enter", NewLine, Some("Text && lines")),
-        KeyBinding::new("enter", NewLine, Some("Text && lines")),
+        KeyBinding::new("enter", Enter, Some("Text && lines")),
         KeyBinding::new("cmd-z", Undo, here),
         KeyBinding::new("cmd-shift-z", Redo, here),
         KeyBinding::new("cmd-x", Cut, here),
@@ -133,6 +134,8 @@ pub struct Input {
     text: String,
     placeholder: SharedString,
     lines: bool,
+    /// Enter is for whoever has the field, though it has lines.
+    enters: bool,
     selected: Range<usize>,
     backwards: bool,
     marked: Option<Range<usize>>,
@@ -180,6 +183,7 @@ impl Input {
             text: String::new(),
             placeholder: placeholder.into(),
             lines: false,
+            enters: false,
             selected: 0..0,
             backwards: false,
             marked: None,
@@ -199,12 +203,14 @@ impl Input {
     }
 
     /// A text area.
-    #[expect(
-        dead_code,
-        reason = "for the details panel and dialogs, which come next"
-    )]
     pub fn lines(mut self) -> Self {
         self.lines = true;
+        self
+    }
+
+    /// A text area where only Shift-Enter starts a new line.
+    pub fn enters(mut self) -> Self {
+        self.enters = true;
         self
     }
 
@@ -223,6 +229,12 @@ impl Input {
         self.undo.clear();
         self.redo.clear();
         self.last = Change::Other;
+        cx.notify();
+    }
+
+    /// Where a browser starts in a text area.
+    pub fn go_to_start(&mut self, cx: &mut Context<Self>) {
+        self.selected = 0..0;
         cx.notify();
     }
 
@@ -924,6 +936,11 @@ impl Render for Input {
             DeleteToEnd => |this, cx| this.erase(this.row_ends(this.cursor()).end, cx),
             Delete => |this, cx| if !this.selected.is_empty() { this.erase(0, cx) },
             NewLine => |this, cx| this.change(this.selected.clone(), "\n", Change::Typing, cx),
+            Enter => |this, cx| if this.enters {
+                cx.emit(Said::Enter)
+            } else {
+                this.change(this.selected.clone(), "\n", Change::Typing, cx)
+            },
             Undo => |this, cx| this.step(true, cx),
             Redo => |this, cx| this.step(false, cx),
             Copy => |this, cx| this.copy(cx),

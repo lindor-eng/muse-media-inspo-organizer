@@ -138,7 +138,7 @@ export function report(what, a, b, known, note = '') {
 }
 
 export const withoutOurs = (d) => ({ ...d, rows: { ...d.rows, settings: d.rows.settings.filter((s) => s.key !== 'native_opened') } });
-const idsIn = (d) => new Set(JSON.stringify(d).match(/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}|\b[0-9a-f]{32}\b/g));
+export const idsIn = (d) => new Set(JSON.stringify(d).match(/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}|\b[0-9a-f]{32}\b/g));
 
 /** Both do `ops` to copies of `from`; answers, databases and preferences must match. `env` is more for
     each side's environment, and `meanwhile` goes on beside them, given both folders. */

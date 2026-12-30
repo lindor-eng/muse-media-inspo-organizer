@@ -4,10 +4,12 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures::StreamExt as _;
 use gpui::{
-    ClipboardEntry, Context, Entity, FocusHandle, KeystrokeEvent, ModifiersChangedEvent,
-    Subscription, Window, deferred, div, prelude::*,
+    ClipboardEntry, ClipboardItem, Context, Entity, FocusHandle, KeystrokeEvent,
+    ModifiersChangedEvent, Subscription, Window, deferred, div, prelude::*,
 };
 
+use crate::details::Details;
+use crate::focus::Focus;
 use crate::grid::Grid;
 use crate::input;
 use crate::platform::{self, Drag, is_address};
@@ -23,6 +25,8 @@ pub struct Shell {
     pub store: Entity<Store>,
     sidebar: Entity<Sidebar>,
     grid: Entity<Grid>,
+    open: Entity<Focus>,
+    details: Entity<Details>,
     ai: Entity<AiToast>,
     focus: FocusHandle,
     _watch: Vec<Subscription>,
@@ -61,11 +65,18 @@ impl Shell {
         Self {
             sidebar: cx.new(|cx| Sidebar::new(store.clone(), window, cx)),
             grid: cx.new(|cx| Grid::new(store.clone(), window, cx)),
+            open: cx.new(|cx| Focus::new(store.clone(), window, cx)),
+            details: cx.new(|cx| Details::new(store.clone(), window, cx)),
             ai: cx.new(|cx| AiToast::new(store.clone(), cx)),
             store,
             focus,
             _watch,
         }
+    }
+
+    #[cfg(feature = "driver")]
+    pub fn store(&self) -> &Entity<Store> {
+        &self.store
     }
 
     pub fn drag(&mut self, drag: Drag, cx: &mut Context<Self>) {
@@ -96,6 +107,18 @@ impl Shell {
         if pressed.key == "escape" {
             self.store.update(cx, |store, _| store.incoming = false);
             self.grid.update(cx, |grid, cx| grid.escape(cx));
+            self.open.update(cx, |open, cx| open.close(cx));
+        }
+        let by = match pressed.key.as_str() {
+            "left" => -1,
+            "right" => 1,
+            _ => 0,
+        };
+        if by != 0 && self.store.read(cx).open.is_some() && !Self::typing(window) {
+            // Not for the zoom slider, if that has the keyboard.
+            cx.stop_propagation();
+            self.open.update(cx, |open, cx| open.step(by, cx));
+            return;
         }
         let held = pressed.modifiers;
         if held.platform
@@ -118,9 +141,12 @@ impl Shell {
 
     /// ⌘V anywhere but in a text field: a copied picture, or the address of one.
     pub fn paste(&mut self, cx: &mut Context<Self>) {
-        let Some(copied) = cx.read_from_clipboard() else {
-            return;
-        };
+        if let Some(copied) = cx.read_from_clipboard() {
+            self.pasted(&copied, cx);
+        }
+    }
+
+    pub fn pasted(&mut self, copied: &ClipboardItem, cx: &mut Context<Self>) {
         for entry in copied.entries() {
             match entry {
                 ClipboardEntry::Image(image) => {
@@ -175,6 +201,9 @@ impl Render for Shell {
                 this.grid.update(cx, |grid, cx| grid.set_picking(down, cx));
             }))
             .on_action(cx.listener(|this, _: &input::Paste, _, cx| this.paste(cx)))
+            .on_action(cx.listener(|this, _: &input::Copy, _, cx| {
+                this.open.update(cx, |open, cx| open.copy(cx));
+            }))
             .child(self.sidebar.clone())
             .child(
                 div()
@@ -184,8 +213,10 @@ impl Render for Shell {
                     .h_full()
                     .overflow_hidden()
                     .child(self.grid.clone())
-                    .child(div().absolute().top_0().right_0().child(toolbar)),
+                    .child(div().absolute().top_0().right_0().child(toolbar))
+                    .child(self.open.clone()),
             )
+            .child(self.details.clone())
             .child(
                 deferred(
                     div()

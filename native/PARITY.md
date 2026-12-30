@@ -138,22 +138,22 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - [ ] **WIN-02** Drop overlay: appears for files and browser drags, never for Muse's own; goes 180 ms after the drag stops, and on Esc, drop or losing focus. S H
 - [ ] **WIN-03** Dropping files, folders, zips and browser images imports into the open board (`setCurrentFolder`, `importFiles`, `getPathForFile`). H
 - [ ] **WIN-04** ⌘V outside a text field imports an image or address, with no board. H
-- [ ] **WIN-05** + = − _ change thumbnail height by 24, not in a text field or the focus view. T
-- [ ] **WIN-06** Import banner, held 5 s after finishing. S
+- [x] **WIN-05** + = − _ change thumbnail height by 24, not in a text field or the focus view. T
+- [x] **WIN-06** Import banner, held 5 s after finishing. S
 - [ ] **WIN-07** The grid, counts, boards and tags refresh after any import (`onFilesImported`). T
 - [ ] **WIN-08** `openFileDialog`: files and folders, several at once, same filter. H
 
 ## 11. Sidebar (`R/sidebar/Sidebar.tsx`)
 
 - [ ] **SID-01** User name as the title (`getLocalUsername`), "Muse" if there isn't one; gear with tooltip; help card with shortcuts. S
-- [ ] **SID-02** All, Untagged and Trash with counts; selected and hover looks. S
+- [x] **SID-02** All, Untagged and Trash with counts; selected and hover looks. S
 - [ ] **SID-03** Boards: nesting, arrows, indent, counts, + opens the board dialog. S
 - [ ] **SID-04** Tags: list, counts, selecting. S
 - [ ] **SID-05** Collapsing sections is remembered; rows cascade in when opened. S H
-- [ ] **SID-06** Right-click a board: Rename, Delete. Inline rename: Enter or clicking away saves, Esc cancels. H
+- [x] **SID-06** Right-click a board: Rename, Delete. Inline rename: Enter or clicking away saves, Esc cancels. H
 - [ ] **SID-07** Drag boards to reorder among siblings, with rows sliding over 200 ms. H
-- [ ] **SID-08** Drop a card on a board to move it, or the whole selection. H
-- [ ] **SID-09** Right-click Trash: Restore All, Empty Trash. H
+- [x] **SID-08** Drop a card on a board to move it, or the whole selection. H
+- [x] **SID-09** Right-click Trash: Restore All, Empty Trash. H
 - [ ] **SID-10** Drag the edge to resize, 180–480, default 240, remembered. H
 - [ ] **SID-11** Sync icon: blue and turning, amber when failing, lingering 1.5 s, hover card with countdown, click opens Settings › Sync. S
 
@@ -162,23 +162,23 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - [x] **GRD-01** Rows laid out the same: height, gaps, widths, corners, hover details. S
 - [ ] **GRD-02** Height 96–360, default 192, slider step 4, remembered. S
 - [ ] **GRD-03** Video cards show the poster and length. S
-- [ ] **GRD-04** Click opens; ⌘-click selects; holding ⌘ shows empty circles; Esc clears. H
+- [x] **GRD-04** Click opens; ⌘-click selects; holding ⌘ shows empty circles; Esc clears. H
 - [ ] **GRD-05** Right-click menu for one or many: Add Tag with suggestions and create, Move to Folder, Re-analyze, Move to Trash; in the Trash, Restore and Delete permanently. S H
 - [ ] **GRD-06** Dragging a card out gives files; dragging a selected card takes the selection. H
-- [ ] **GRD-07** Search: Enter runs it, clearing reloads, with the same searching and no-result states. S H
+- [x] **GRD-07** Search: Enter runs it, clearing reloads, with the same searching and no-result states. S H
 - [ ] **GRD-08** Headings, counts and empty states for every view. S
 - [ ] **GRD-09** Stays smooth at 10,000 items, better than 1.6.0's 52 fps. H
 
 ## 13. Focus view and details (`R/grid/ImageFocus.tsx`, `R/detail/`)
 
 - [ ] **FOC-01** Opens from the card and closes back to it in 350 ms on the same curve. H
-- [ ] **FOC-02** Back, Esc, ← and → through the grid, stopping at the ends. H
+- [x] **FOC-02** Back, Esc, ← and → through the grid, stopping at the ends. H
 - [ ] **FOC-03** Zoom 1–5 by slider or wheel; drag pans when zoomed, drags the file out when not. H
 - [ ] **FOC-04** ⌘C copies, "Copied to clipboard" for 2 s. H
 - [ ] **FOC-05** Video: muted, playing, looping, with play, scrub, time, volume and full-screen controls. S H
 - [ ] **FOC-06** Animated GIF and WebP play. H
 - [ ] **FOC-07** Details: colours, title, alt text, tags with 8 suggestions, facts, Trash, Restore, Delete. S H
-- [ ] **FOC-08** Similar strip: percentages, stacked back thumbnail, loading and empty messages, click to open. S
+- [x] **FOC-08** Similar strip: percentages, stacked back thumbnail, loading and empty messages, click to open. S
 - [ ] **FOC-09** Strip controls: lens, Colors, Max suggestions; remembered; opening them never resets the lens. S H
 
 ## 14. Dialogs and toasts (`R/layout/`)
@@ -189,8 +189,8 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - [ ] **DLG-04** New board: AI and empty modes, limits 3–100, default 24, name taken from the prompt, every stage. S T
 - [ ] **DLG-05** Import Library: reading, duplicates side by side, apply to the rest, progress, done, error. S
 - [ ] **DLG-06** Export toast: stages, done and error for 3 s. S
-- [ ] **DLG-07** AI toast: messages, count, moving colour halo, pulse when work is added, gone 2.5 s after finishing. S H
-- [ ] **DLG-08** Sync toast: 5 s, combines syncs within 1.5 s, sits above the AI toast. S T
+- [x] **DLG-07** AI toast: messages, count, moving colour halo, pulse when work is added, gone 2.5 s after finishing. S H
+- [x] **DLG-08** Sync toast: 5 s, combines syncs within 1.5 s, sits above the AI toast. S T
 - [ ] **DLG-09** Esc and clicking outside close each dialog exactly where they do now. H
 - [ ] **DLG-10** Pairing sheets on both Macs, over anything else that's open (`PairingPrompts.tsx`). S
 
@@ -231,6 +231,13 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - **A Mac that goes to sleep or drops off the network without saying so** is shown as offline after about two
   minutes, when what Bonjour knew of it runs out. 1.6.0 goes on trying and shows "Couldn't reach".
 - **A Mac that leaves the network between two pulls** isn't shown as syncing for ever after.
+
+- **Settings for similar images.** 1.6.0 opens them inside the strip, which cuts them off above Apply, so a new
+  "Max suggestions" can't be kept. Here they open above the strip.
+- **← → and ⌘C while typing in the details** move the cursor and copy the text. 1.6.0 goes to another picture, and
+  copies the picture.
+- **Leaving a picture with its title half changed** forgets the change. 1.6.0 can save it on the next one opened.
+- **The empty board** stays centred while the import banner shows. 1.6.0 pushes it down and adds a scrollbar.
 
 - **A model download that fails part way.** 1.6.0 ignores what Ollama says about it and shows "done".
   Here it goes back to offering the download, as it does for other failures.

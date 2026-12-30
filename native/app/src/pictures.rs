@@ -89,7 +89,7 @@ fn for_window(pixels: &Pixels) -> Vec<u8> {
         };
         if rgb != last.0 {
             let [r, g, b] = rgb;
-            let wide = if r == g && g == b {
+            let wide = if pixels.wide || (r == g && g == b) {
                 rgb
             } else {
                 let linear = [r, g, b].map(|v| LINEAR[v as usize]);
@@ -114,6 +114,7 @@ pub fn decode(wanted: &Wanted) -> anyhow::Result<Arc<RenderImage>> {
         Source::File(&wanted.path),
         Steps {
             resize,
+            wide: true,
             ..Default::default()
         },
     )?;

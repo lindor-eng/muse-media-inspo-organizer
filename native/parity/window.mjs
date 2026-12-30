@@ -3,11 +3,13 @@
 // Each result is 1.6.0, then Rust, then where they differ.
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import readline from 'node:readline';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import { copy, native, repo, rust, rustRun, work, electron } from './common.mjs';
+import { bundle, copy, dump, electron, environment, idsIn, native, old, problems, repo, report, rust, rustRun, withoutOurs, work } from './common.mjs';
+import { number, serve, words } from './model.mjs';
 import { scenes } from './scenes.mjs';
 
 const require = createRequire(path.join(repo, 'package.json'));
@@ -25,7 +27,7 @@ async function buildOld() {
   const hidden = {
     name: 'hidden',
     transform: (code, id) => (id.includes('/src/main/')
-      ? code.replace('CAPTURE_PORT = 47821', 'CAPTURE_PORT = 1').replace('OLLAMA_PORT = 11434', 'OLLAMA_PORT = 1')
+      ? code.replace('CAPTURE_PORT = 47821', 'CAPTURE_PORT = 1').replace('OLLAMA_PORT = 11434', 'OLLAMA_PORT = Number(process.env.MUSE_OLLAMA_PORT)')
         .replace("titleBarStyle: 'default',", "titleBarStyle: 'default', show: false, paintWhenInitiallyHidden: true,")
         .replace('contextIsolation: true,', 'contextIsolation: true, backgroundThrottling: false,')
       : null),
@@ -46,6 +48,7 @@ async function buildOld() {
 
 // MARK: - A library with a little of everything
 
+const pick = (n, k) => words[number(`${n}-${k}`) % words.length];
 async function makeLibrary() {
   const dir = copy(null, 'window');
   const files = fs.readdirSync(pictures).filter((f) => /\.(jpe?g|png|webp|gif)$/i.test(f)).sort();
@@ -57,16 +60,18 @@ async function makeLibrary() {
   const tags = [['blue', '#3b82f6'], ['poster', '#f97316'], ['typography', null], ['a tag with quite a long name indeed', '#22c55e']];
   const made = await rustRun(dir, [
     ['import', chosen], ['import', [clip]],
+    // The same order every time, with the video first.
+    ['test:sql', `UPDATE images SET imported_at = datetime('2026-03-04 05:06:07', '+' || (SELECT COUNT(*) FROM images b WHERE b.hash < images.hash) || ' minutes', CASE file_type WHEN 'mp4' THEN '+9 days' ELSE '+0 days' END)`],
     ...boards.map((b) => ['folders:create', b]),
     ...tags.map(([name, color]) => (color ? ['tags:create', name, color] : ['tags:create', name])),
     ['images:query', {}, 0],
   ], { TZ: 'UTC' });
   const failed = made.find((m) => m?.error);
   if (failed) throw new Error(JSON.stringify(failed));
-  const values = made.map((m) => m.ok ?? m.value ?? m);
+  const values = made.map((m) => m?.ok ?? m?.value ?? m);
   const images = values.at(-1).images;
-  const board = (n) => values[2 + n];
-  const tag = (n) => values[2 + boards.length + n];
+  const board = (n) => values[3 + n];
+  const tag = (n) => values[3 + boards.length + n];
   await rustRun(dir, [
     ['folders:create', 'Inside', board(0).id],
     ...images.slice(3, 17).map((i) => ['images:update', i.id, { folder_id: board(0).id }]),
@@ -74,9 +79,16 @@ async function makeLibrary() {
     ...images.slice(0, 9).map((i) => ['tags:addToImage', i.id, tag(0).id]),
     ...images.slice(5, 12).map((i) => ['tags:addToImage', i.id, tag(1).id]),
     ...images.slice(30, 33).map((i) => ['images:trash', i.id]),
+    // Captions with something in common, and vectors made from them, so there's something to find.
+    ...images.flatMap((i, n) => [
+      ['images:update', i.id, { alt_text: `A ${pick(n, 1)} ${pick(n, 2)} with ${pick(n, 3)}`, notes: `${pick(n, 4)} and ${pick(n, 5)}` }],
+      ['ai:index', i.id, i.thumbnail_path],
+    ]),
+    // Nothing left to fill in or bring up to date while it's being compared.
+    ['test:sql', 'UPDATE images SET captions_version = 2'], ['app:palettes'],
     ['preferences:set', { acceptCaptures: false, checkUpdatesOnLaunch: false, describeImports: false }],
   ]);
-  return { dir, images: images.length };
+  return { dir, images: images.length, known: idsIn(await dump(copy(dir, 'known'))) };
 }
 
 // MARK: - Both windows
@@ -106,8 +118,12 @@ function open(command, args, env) {
   };
 }
 
-const openOld = (dir) => open(electron, [app], { MUSE_USER_DATA_DIR: dir, ELECTRON_RUN_AS_NODE: undefined });
-const openNew = (dir) => open(path.join(native, 'target/release/muse'), [], { MUSE_USER_DATA_DIR: dir, MUSE_DRIVE: '1', MUSE_OLLAMA: 'http://127.0.0.1:1', MUSE_RESOURCES: '/nowhere', MUSE_CAPTURE_PORT: '0' });
+const nowhere = 'http://127.0.0.1:1';
+const openOld = (dir, ai) => open(electron, [app], { MUSE_USER_DATA_DIR: dir, ELECTRON_RUN_AS_NODE: undefined, MUSE_OLLAMA_PORT: new URL(ai ? environment.old.MUSE_OLLAMA : nowhere).port });
+const openNew = (dir, ai) => open(path.join(native, 'target/release/muse'), [], { MUSE_USER_DATA_DIR: dir, MUSE_DRIVE: '1', MUSE_OLLAMA: ai ? environment.rust.MUSE_OLLAMA : nowhere, MUSE_RESOURCES: '/nowhere', MUSE_CAPTURE_PORT: '0' });
+
+/** How often something was written, which depends on what else was going on. */
+const settled = (d) => ({ ...withoutOurs(d), rows: { ...withoutOurs(d).rows, sync_rows: d.rows.sync_rows.map((r) => ({ ...r, seq: 0 })), sync_state: [] } });
 
 /** Side by side, with how much of the picture differs by enough to see. */
 async function compare(name, a, b) {
@@ -130,11 +146,12 @@ async function compare(name, a, b) {
 
 async function play(scene, library) {
   const [dirA, dirB] = ['old', 'new'].map((side) => copy(library.dir, `${scene.name}-${side}`));
-  const sides = [openOld(dirA), openNew(dirB)];
+  const sides = [openOld(dirA, scene.ai), openNew(dirB, scene.ai)];
+  const steps = JSON.parse(JSON.stringify(scene.steps).replaceAll('$PICTURES', pictures).replaceAll('$WEB', web));
   try {
     const [a, b] = await Promise.all(sides.map((s) => s.ready));
     if (JSON.stringify(a.ready) !== JSON.stringify(b.ready)) said(`  the windows are ${a.ready} and ${b.ready}`);
-    for (const step of scene.steps) {
+    for (const step of steps) {
       if (step.shot) {
         const files = ['old', 'new'].map((side) => path.join(out, `${step.shot}.${side}.png`));
         await Promise.all(sides.map((s, i) => s.ask({ do: 'shot', to: files[i] })));
@@ -149,16 +166,31 @@ async function play(scene, library) {
     const own = errors.split('\n').filter((l) => /panicked|^\[error\]/.test(l));
     if (own.length) said(`  Rust said: ${own.join('\n')}`);
   }
+  // Whatever was done, the libraries have to have come out the same.
+  const [a, b] = await Promise.all([dump(dirA), dump(dirB)]);
+  if (scene.keep) for (const [side, d] of [['old', a], ['new', b]]) fs.writeFileSync(path.join(out, `${scene.name}.${side}.json`), JSON.stringify(d, null, 1));
+  report(`${scene.name}: library`, settled(a), settled(b), library.known);
 }
+
+/** The first picture, as though from a site. */
+const site = http.createServer((_, res) => {
+  const first = fs.readdirSync(pictures).filter((f) => /\.png$/i.test(f)).sort()[0];
+  res.writeHead(200, { 'content-type': 'image/png' }).end(fs.readFileSync(path.join(pictures, first)));
+});
+await new Promise((ready) => site.listen(0, '127.0.0.1', ready));
+site.unref();
+const web = `http://127.0.0.1:${site.address().port}`;
 
 try {
   if (!fs.existsSync(rust)) throw new Error('first: cargo build --release --example library');
+  await Promise.all([serve('old'), serve('rust'), bundle(path.join(native, 'parity/old/library.ts'), old)]);
   const [, library] = await Promise.all([buildOld(), makeLibrary()]);
   said(`ready, with ${library.images} items`);
   const wanted = scenes.filter((s) => !only.length || only.includes(s.name));
   // Two at a time, so neither side drops frames for want of the processor.
   const next = async () => { for (let s; (s = wanted.shift());) await play(s, library).catch((e) => { said(`${s.name} failed: ${e.message}`); process.exitCode = 1; }); };
   await Promise.all([next(), next()]);
+  if (problems.count) process.exitCode = 1;
 } finally {
   fs.rmSync(work, { recursive: true, force: true });
 }
