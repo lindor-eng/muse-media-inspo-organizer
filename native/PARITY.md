@@ -1,0 +1,218 @@
+# Parity checklist: Muse 1.6.0 to the Rust app
+
+Everything Muse 1.6.0 does, from its source. An item is ticked only when the Rust app does it on a
+Mac and the check named at the end of the line has passed. The Windows equivalents come afterwards.
+
+**Checks**
+
+- **T**: automated test.
+- **C**: old and new code run on the same copy of a library, results compared.
+- **S**: screenshot beside 1.6.0 at the same window size and content.
+- **H**: done by hand in the running app.
+
+Wording, sizes and colours aren't repeated here where a component is named: copy them from that file.
+Paths are relative to `src/`; `R/` is `renderer/components/`.
+
+## 1. App, window and menus (`main/index.ts`)
+
+- [ ] **APP-01** Opens at 1400 × 900, minimum 900 × 600, standard title bar. S
+- [ ] **APP-02** Closing the window keeps Muse running; clicking the Dock icon opens it again. Quitting stops the AI engine. H
+- [ ] **APP-03** `MUSE_USER_DATA_DIR` moves everything Muse stores, for development copies. T
+- [ ] **APP-04** Always dark. Only system-drawn controls (checkboxes, pop-up menus, number fields) follow the light/dark setting, live (`getTheme`, `onThemeChange`). S
+- [ ] **APP-05** Muse menu: About, Settings… ⌘, · Services · Hide, Hide Others, Show All · Quit. H
+- [ ] **APP-06** File menu: Import Files or Folders… ⌘O · Export Library… · Import Library… · Install Browser Extension… · Update AI Model… · Check for Updates… Each opens its dialog in the window (`onMenuEvent`). H
+- [ ] **APP-07** Edit menu: Undo, Redo, Cut, Copy, Paste, Paste and Match Style, Delete, Select All, Substitutions, Speech; they work in every text field. H
+- [ ] **APP-08** View menu: Actual Size ⌘0, Zoom In ⌘+, Zoom Out ⌘− scale the whole interface; Toggle Full Screen. (Reload and Developer Tools are dropped on purpose.) H
+- [ ] **APP-09** Window menu: Minimize, Zoom, Bring All to Front. H
+- [ ] **APP-10** Thin 6 px scrollbars in the same greys; hidden where 1.6.0 hides them. S
+- [ ] **APP-11** Interface choices saved by 1.6.0 carry over on first launch: thumbnail height, sidebar width, Boards and Tags collapsed. T
+- [ ] **APP-12** New in 2.0: `library.db` is backed up before 2.0 first opens it. T
+
+## 2. Library and database (`main/database/`)
+
+- [ ] **DB-01** Opens a 1.6.0 library in place: WAL, foreign keys, 5 s busy timeout, sqlite-vec. A library 2.0 has written opens in 1.6.0. T C
+- [ ] **DB-02** A new library has the same tables, indexes, triggers and virtual tables as one made by 1.6.0, unused ones included (`smart_folders`, `ai_queue`, `images_fts`). C
+- [ ] **DB-03** Libraries from older versions get the same added columns, embedding-table size check and orphaned-embedding sweep. T
+- [ ] **DB-04** `getFolders`, `createFolder`, `updateFolder`, `deleteFolder`: order, defaults, and what happens to a deleted board's images and sub-boards. C
+- [ ] **DB-05** `queryImages`: All, Untagged, board, tag and Trash filters, order, limit and offset (limit ≤ 0 means all), totals. C
+- [ ] **DB-06** `getImage`, `updateImage`, `trashImage`, `restoreImage`, `restoreAllTrashed`, `deleteImage`, `emptyTrash`, `getImageCounts`. Deleting removes the embedding too and leaves the files. C
+- [ ] **DB-07** `getTags`, `createTag`, `deleteTag`, `addTagToImage`, `removeTagFromImage`, `getTagsForImage`: counts, order, case handling. C
+- [ ] **DB-08** `getColorsForImage` in stored order. C
+- [ ] **DB-09** `getSimilarityPrefs`, `setSimilarityPrefs`: tiers, limits 4–48, default 14, older saved formats, partial saves. T
+- [ ] **DB-10** `getPreferences`, `setPreferences`: `preferences.json` with the same defaults, repair of bad values, and write-then-rename. T
+
+## 3. Import (`main/importer.ts`, `import-scan.ts`, `image-formats.ts`, `video.ts`)
+
+- [ ] **IMP-01** Stills: jpg, jpeg, png, gif, webp, svg, tiff, tif, bmp. Video: mp4, mov, m4v. Same MIME table. T
+- [ ] **IMP-02** Files are stored under their SHA-256, hashed and copied without loading them whole. Same names and rows as 1.6.0. C
+- [ ] **IMP-03** A duplicate is skipped; one in the Trash is restored, and moved to the board it was dropped on. T
+- [ ] **IMP-04** Thumbnails: 400 px WebP, same crop, quality and rotation. An image that can't be thumbnailed (SVG) still imports. C
+- [ ] **IMP-05** Folders and zips are walked and mirrored as boards, reusing boards with the same name whatever the case; empty new boards are removed. T C
+- [ ] **IMP-06** Zips: nested zips, a single wrapping folder skipped, dotfiles and `__MACOSX` skipped, links skipped, 24 levels at most, no entry can escape the temporary folder. T
+- [ ] **IMP-07** A dropped `.muse` goes to the library-import dialog, not the image importer (`onLibraryImportDropped`). T
+- [ ] **IMP-08** `importUrl`: http(s) and data: addresses; type from the response, then the name; same error texts. Known gap kept: an AVIF address gives "Unrecognized image type". T
+- [ ] **IMP-09** `importBuffer`: pasted image bytes and captures. T
+- [ ] **IMP-10** Video posters: middle frame, first frame if that fails; rotated size; duration read from ffmpeg; 60 s limit; readable ffmpeg errors. C
+- [ ] **IMP-11** A video that can't be decoded isn't imported and leaves no files behind. T
+- [ ] **IMP-12** ffmpeg's executable permission is repaired once per session. T
+- [ ] **IMP-13** `onImportProgress`: scan, import and done stages with the counts and wording of `shared/import-status.ts`. T
+- [ ] **IMP-14** File dates are kept; width, height, size and type recorded as before. C
+
+## 4. Colours and hashes (`main/color-extractor.ts`, `ai/phash.ts`)
+
+- [ ] **COL-01** Palettes: same colours, percentages and order. C
+- [ ] **COL-02** Colour index: chromatic flag, both hue bins, strengths, degrees. C
+- [ ] **COL-03** 64-bit perceptual hash, stored in the same byte order. C
+- [ ] **COL-04** 5 s after launch, missing palettes are filled in without slowing the window. T
+
+## 5. AI (`main/ai/`, `main/ipc-handlers.ts`)
+
+- [ ] **AI-01** `ensureOllamaServer`: uses a running server, else starts the bundled one on 127.0.0.1:11434 with models in `ollama-models`. Overlapping calls share one start; 60 s limit; a stuck server is replaced; stopped on quit. T H
+- [ ] **AI-02** Each start failure gives its reason and message (`shared/ollama-status.ts`); lost executable permissions are repaired. T
+- [ ] **AI-03** `isOllamaServerRunning`, `isModelReady`, `pullModel`, `onPullProgress`. T
+- [ ] **AI-04** Stills: thumbnail at 1024 px, same prompt and options, same reading of the reply including its fallbacks. C
+- [ ] **AI-05** Video: six frames in a 3 × 2 sheet, 1536 px, same prompt. C
+- [ ] **AI-06** Tags and descriptions are written the same way; a refresh never touches tags added by hand or edited titles. T
+- [ ] **AI-07** Embeddings: same composed text, `search_document: ` and `search_query: ` prefixes, unit length, 768 values. `embeddingsHasForImage`. C
+- [ ] **AI-08** Queue: one worker, user and background lanes, user first; no duplicates; background work asked for by hand moves up; counts grow while running and reset when empty. T
+- [ ] **AI-09** `onAutotagProgress`, `onEmbeddingProgress`: same events, order and wording. T
+- [ ] **AI-10** `reanalyzeImages`, `reanalyzeAll`, `getAnalyzableCount`. T
+- [ ] **AI-11** 8 s after launch, old search indexes are upgraded; an interrupted upgrade resumes next launch. T
+- [ ] **AI-12** 10 s after the engine is ready, captions from older versions are redone, except items received by sync. T
+- [ ] **AI-13** "Describe and tag new imports" off: imports skip the AI. T
+- [ ] **AI-14** Everything except AI features works with the engine missing or stopped. T H
+
+## 6. Search, similar images and moodboards (`main/ai/natural-search.ts`, `prompt-color.ts`)
+
+- [ ] **SEA-01** `searchByText`: same results, order and distances; trashed items never use up a place. C
+- [ ] **SEA-02** `getSimilarImages`: same order and percentages for all four lenses. C
+- [ ] **SEA-03** Colors refine: same set and order, including the palette fill-in for the open image. C
+- [ ] **SEA-04** Fallback ranking when the vector search returns nothing, and for images with no embedding. C
+- [ ] **SEA-05** `searchForMoodboard`: brief parsing, example captions, themes taking turns, exclusions, colour words, near-duplicate removal and board selection. Compared with the same recorded AI replies on both sides. C
+- [ ] **SEA-06** High accuracy: at most 20 visual checks, a failed check keeps the image, replacements checked too. C
+- [ ] **SEA-07** `onMoodboardProgress`: analyzing, scanning, verifying n/total. T
+
+## 7. Export, import and drag-out (`main/library-export.ts`, `library-import.ts`, `drag-out.ts`)
+
+- [ ] **LIB-01** `chooseSaveLibraryBundle`, `exportLibrary`, `onLibraryExportProgress`: "Muse Library <date>.muse", same contents; 1.6.0 can import it. C
+- [ ] **LIB-02** `chooseOpenLibraryBundle`, `inspectImportLibrary`: counts, duplicates, both thumbnails; "not a Muse export" error. C
+- [ ] **LIB-03** `applyImportLibrary`, `onLibraryImportProgress`: keep or replace; boards, tags, colours, embeddings; older bundles; nothing changes if a file copy fails. C T
+- [ ] **LIB-04** `cancelImportLibrary`; leftover temporary folders removed after an hour. T
+- [ ] **LIB-05** `startDrag`: drags copies, never the library's own files, named as shown in Muse with the stored type's extension, "photo 2.jpg" for clashes, original dates; 128 pt picture. T H
+- [ ] **LIB-06** Copies are cleared at launch and after an hour; dropping them back on Muse imports nothing. T
+- [ ] **LIB-07** `copyImageToClipboard`: the original at full size, pasted into other apps. For a video nothing is copied and no message shows. T H
+
+## 8. Trash, updates and browser extension
+
+- [ ] **SVC-01** Automatic emptying after 7, 30 or 90 days: 15 s after launch, then every 6 hours. T
+- [ ] **SVC-02** `checkForUpdate`: version comparison, `.pkg` choice, no release means up to date; the result is remembered. T
+- [ ] **SVC-03** 12 s after launch when switched on, packaged app only (`onUpdateAvailable`). T
+- [ ] **SVC-04** `downloadUpdate`, `onUpdateProgress`, `installUpdate`: password prompt, cancel, relaunch. H
+- [ ] **SVC-05** Capture server on 127.0.0.1:47821: only the extension's ID and loopback hosts, 512 MB limit, same answers and errors; never fetches an address. T
+- [ ] **SVC-06** Captures: type from the response, unsupported stills become PNG, chosen board, banner and grid refresh. T
+- [ ] **SVC-07** The extension folder is copied beside the library at every launch. T
+- [ ] **SVC-08** `installBrowserExtension`: browser choice, dialog text, path on the clipboard, opens the Extensions page. H
+- [ ] **SVC-09** `getExtensionStatus`; the server starts and stops with its switch. T
+- [ ] **SVC-10** The extension in Chrome captures an image and a video into the Rust app. H
+
+## 9. Sync (`main/sync/`)
+
+- [ ] **SYN-01** Change log, triggers, version clock, first-time backfill and device identity match. C
+- [ ] **SYN-02** Request signing, replay and clock checks, sealed replies and file streams match byte for byte in both directions. T
+- [ ] **SYN-03** Pairing: six-digit code, Allow, Codes Match, refusal, two-minute expiry, busy and failure messages. `pairWith`, `confirmPair`, `cancelPair`, `respondToPair`. T
+- [ ] **SYN-04** Found through Bonjour `_muse-sync._tcp` with the same details, so 1.6.0 and 2.0 see each other. H
+- [ ] **SYN-05** Pull, files first, 50 rows a page, three downloads at once, damaged files refused. T
+- [ ] **SYN-06** Conflicts, ties, duplicates merged, deletions, boards that would contain themselves. T
+- [ ] **SYN-07** Nudges, the 60 s check, waking, network changes, quiet retries at 5, 15 and 30 s. T
+- [ ] **SYN-08** `getSyncState`, `onSyncState`, `onSyncSummary`: countdown and toast totals. T
+- [ ] **SYN-09** `setSyncEnabled`, `setSyncName`, `syncNow`, `leaveSync`; `sync.json` in the same format. T
+- [ ] **SYN-10** A Mac paired under 1.6.0 stays paired: the key sealed by Electron's safeStorage is readable. H
+- [ ] **SYN-11** The grid refreshes at most every 3 s during a sync and once at the end. T
+- [ ] **SYN-12** `verify-sync` passes with Rust on both sides, and with 1.6.0 on one side. T
+- [ ] **SYN-13** A pairing request bounces the Dock icon until Muse is opened. H
+
+## 10. Main window (`renderer/App.tsx`, `R/layout/AppShell.tsx`)
+
+- [ ] **WIN-01** Sidebar, grid and details layout. S
+- [ ] **WIN-02** Drop overlay: appears for files and browser drags, never for Muse's own; goes 180 ms after the drag stops, and on Esc, drop or losing focus. S H
+- [ ] **WIN-03** Dropping files, folders, zips and browser images imports into the open board (`setCurrentFolder`, `importFiles`, `getPathForFile`). H
+- [ ] **WIN-04** ⌘V outside a text field imports an image or address, with no board. H
+- [ ] **WIN-05** + = − _ change thumbnail height by 24, not in a text field or the focus view. T
+- [ ] **WIN-06** Import banner, held 5 s after finishing. S
+- [ ] **WIN-07** The grid, counts, boards and tags refresh after any import (`onFilesImported`). T
+- [ ] **WIN-08** `openFileDialog`: files and folders, several at once, same filter. H
+
+## 11. Sidebar (`R/sidebar/Sidebar.tsx`)
+
+- [ ] **SID-01** User name as the title (`getLocalUsername`), "Muse" if there isn't one; gear with tooltip; help card with shortcuts. S
+- [ ] **SID-02** All, Untagged and Trash with counts; selected and hover looks. S
+- [ ] **SID-03** Boards: nesting, arrows, indent, counts, + opens the board dialog. S
+- [ ] **SID-04** Tags: list, counts, selecting. S
+- [ ] **SID-05** Collapsing sections is remembered; rows cascade in when opened. S H
+- [ ] **SID-06** Right-click a board: Rename, Delete. Inline rename: Enter or clicking away saves, Esc cancels. H
+- [ ] **SID-07** Drag boards to reorder among siblings, with rows sliding over 200 ms. H
+- [ ] **SID-08** Drop a card on a board to move it, or the whole selection. H
+- [ ] **SID-09** Right-click Trash: Restore All, Empty Trash. H
+- [ ] **SID-10** Drag the edge to resize, 180–480, default 240, remembered. H
+- [ ] **SID-11** Sync icon: blue and turning, amber when failing, lingering 1.5 s, hover card with countdown, click opens Settings › Sync. S
+
+## 12. Grid (`R/grid/ContentGrid.tsx`, `ImageCard.tsx`)
+
+- [ ] **GRD-01** Rows laid out the same: height, gaps, widths, corners, hover details. S
+- [ ] **GRD-02** Height 96–360, default 192, slider step 4, remembered. S
+- [ ] **GRD-03** Video cards show the poster and length. S
+- [ ] **GRD-04** Click opens; ⌘-click selects; holding ⌘ shows empty circles; Esc clears. H
+- [ ] **GRD-05** Right-click menu for one or many: Add Tag with suggestions and create, Move to Folder, Re-analyze, Move to Trash; in the Trash, Restore and Delete permanently. S H
+- [ ] **GRD-06** Dragging a card out gives files; dragging a selected card takes the selection. H
+- [ ] **GRD-07** Search: Enter runs it, clearing reloads, with the same searching and no-result states. S H
+- [ ] **GRD-08** Headings, counts and empty states for every view. S
+- [ ] **GRD-09** Stays smooth at 10,000 items, better than 1.6.0's 52 fps. H
+
+## 13. Focus view and details (`R/grid/ImageFocus.tsx`, `R/detail/`)
+
+- [ ] **FOC-01** Opens from the card and closes back to it in 350 ms on the same curve. H
+- [ ] **FOC-02** Back, Esc, ← and → through the grid, stopping at the ends. H
+- [ ] **FOC-03** Zoom 1–5 by slider or wheel; drag pans when zoomed, drags the file out when not. H
+- [ ] **FOC-04** ⌘C copies, "Copied to clipboard" for 2 s. H
+- [ ] **FOC-05** Video: muted, playing, looping, with play, scrub, time, volume and full-screen controls. S H
+- [ ] **FOC-06** Animated GIF and WebP play. H
+- [ ] **FOC-07** Details: colours, title, alt text, tags with 8 suggestions, facts, Trash, Restore, Delete. S H
+- [ ] **FOC-08** Similar strip: percentages, stacked back thumbnail, loading and empty messages, click to open. S
+- [ ] **FOC-09** Strip controls: lens, Colors, Max suggestions; remembered; opening them never resets the lens. S H
+
+## 14. Dialogs and toasts (`R/layout/`)
+
+- [ ] **DLG-01** AI Setup: every state in `ModelSetup.tsx`. S
+- [ ] **DLG-02** Update AI Model: every state in `ModelUpdateDialog.tsx`, with the time estimate. S
+- [ ] **DLG-03** Software Update: every state in `UpdateDialog.tsx`; highlights, warnings and full notes from `lib/release-notes.ts`. S T
+- [ ] **DLG-04** New board: AI and empty modes, limits 3–100, default 24, name taken from the prompt, every stage. S T
+- [ ] **DLG-05** Import Library: reading, duplicates side by side, apply to the rest, progress, done, error. S
+- [ ] **DLG-06** Export toast: stages, done and error for 3 s. S
+- [ ] **DLG-07** AI toast: messages, count, moving colour halo, pulse when work is added, gone 2.5 s after finishing. S H
+- [ ] **DLG-08** Sync toast: 5 s, combines syncs within 1.5 s, sits above the AI toast. S T
+- [ ] **DLG-09** Esc and clicking outside close each dialog exactly where they do now. H
+- [ ] **DLG-10** Pairing sheets on both Macs, over anything else that's open (`PairingPrompts.tsx`). S
+
+## 15. Settings (`R/settings/`)
+
+- [ ] **SET-01** Window with six sections; opens on the last section used, or the one asked for. S
+- [ ] **SET-02** General: version, last check, Check for Updates, switch, release notes (`getAppInfo`, `openReleaseNotes`, `triggerMenu`). S
+- [ ] **SET-03** Sync: off, on, nearby, paired, sending, receiving, error, leaving. S
+- [ ] **SET-04** Library: place, items, size, Trash count, Show in Finder, copies, automatic emptying (`getLibraryInfo`, `showLibraryInFinder`). S
+- [ ] **SET-05** AI: engine and models, update, re-analyze, describe imports, similar-image defaults (`getAiStatus`). S
+- [ ] **SET-06** Browser extension: install, switch with status, board picker with paths. S
+- [ ] **SET-07** Shortcuts: three groups. S
+
+## 16. Package
+
+- [ ] **PKG-01** `Muse-Installer-<version>-arm64.pkg`, bundle ID `com.electron.muse`, signed, notarized, stapled. H
+- [ ] **PKG-02** Contains Ollama's whole folder, ffmpeg and the extension; the build fails if one is missing or the extension has no key. T
+- [ ] **PKG-03** Local-network permission text and Bonjour service are declared. T
+- [ ] **PKG-04** 1.6.0's own updater offers it, installs it and opens it with the library, settings and pairing intact. H
+- [ ] **PKG-05** Launch time, memory, scrolling and size measured against 1.6.0. H
+
+## In 1.6.0 but not reachable by anyone using it
+
+Kept in the database, not rebuilt: the `smart_folders`, `ai_queue` and `images_fts` tables, and the
+`tags:getTotalCount` request. `log` is replaced by the Rust app's own logging. `getFileUrl` only turns
+paths into web addresses, which a native window doesn't need.
