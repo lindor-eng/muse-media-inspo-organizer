@@ -47,7 +47,7 @@ await compare(async () => {
   // Asked for while it's at work: the third and fourth move up, and the first is done once more.
   const lanes = both('two lanes', started, [['app:upgradeCaptions'], ['test:pause', 40], ['app:reanalyze', [ids[2], ids[3], ids[0]]], events, ['app:upgradeCaptions'], wait, events, ['app:upgradeCaptions'], events, ['app:reanalyzeAll'], wait, events]);
   const alone = both('by itself', started, [['test:withoutPalettes'], ['app:palettes'], ['test:withoutPalettes'], ['app:sweep'], events,
-    ...[90, 30, 7, 7, 0].flatMap((days) => [['preferences:set', { emptyTrashAfterDays: days }], ['app:sweep'], events, ['images:getCounts']])]);
+    ...[90, 30, 7, 7, 0].flatMap((days) => [['preferences:set', { emptyTrashAfterDays: days }], ['test:pause', 150], ['app:sweep'], events, ['images:getCounts']])]);
 
   const names = ['photo.jpg', 'PHOTO.JPG', 'photo.avif', 'photo', 'a/b:c.png', '..hidden.png', '.png', '', '/', 'tar.gz.zip', 'x.toolong', 'é名前🎨.webp', 'n'.repeat(260), ' space .png ', 'back\\slash::\tq.png', 'dot.', 'photo 2.jpg', 'a_:_b.jpg', '...', 'a:b/'];
   const quote = (s) => `'${s.replaceAll("'", "''")}'`;
@@ -68,7 +68,9 @@ await compare(async () => {
     if (!fine) problems.count++;
     console.log(`${fine ? '✓' : '✗'} ${what}${fine ? '' : `: ${JSON.stringify(seen).slice(0, 400)}`}`);
   };
-  const launch = rustRun(copy(started, 'launch'), [['test:sql', "DELETE FROM settings WHERE key = 'embedding_index_version'"], ['preferences:set', { emptyTrashAfterDays: 30 }], ['images:getCounts'], ['app:start'],
+  const launched = copy(started, 'launch');
+  fs.writeFileSync(path.join(launched, 'preferences.json'), '{"emptyTrashAfterDays":30}');
+  const launch = rustRun(launched, [['test:sql', "DELETE FROM settings WHERE key = 'embedding_index_version'"], ['preferences:get'], ['images:getCounts'], ['app:start'],
     ['test:pause', 16500], ['app:wait'], ['test:withoutPalettes'], ['images:getCounts'], ['ai:outdated'], events, ['app:upgradeIndex'], events]).then((said) => {
     const heard = said[9], n = heard.filter(([kind, , , status]) => kind === 'indexing' && /search index/i.test(status));
     check('at launch, palettes are filled in', said[6].length === 0, said[6]);

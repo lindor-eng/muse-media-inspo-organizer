@@ -2,9 +2,12 @@
 
 pub mod ai;
 pub mod bundle;
+pub mod capture;
 pub mod color_index;
 pub mod db;
 pub mod drag;
+pub mod extension;
+pub mod http;
 pub mod import;
 pub mod media;
 mod muse;
@@ -16,7 +19,10 @@ pub mod queue;
 pub mod scan;
 pub mod sync;
 mod time;
+pub mod updates;
 pub mod video;
 mod vips;
 
-pub use muse::{Event, Events, Muse, Work};
+pub use muse::{AiStatus, Event, Events, LibraryInfo, Muse, Setup, Work};
+
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");

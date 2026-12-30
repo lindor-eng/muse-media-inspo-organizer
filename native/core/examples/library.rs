@@ -17,7 +17,8 @@ use muse_core::bundle::{self, Incoming, Side, Step};
 use muse_core::db::{folders, images, similarity, tags};
 use muse_core::import::{Imported, Importer, Outcome, Progress, Totals};
 use muse_core::preferences::UpdateCheck;
-use muse_core::{Event, Muse, Work, drag, media, palette, sync, video};
+use muse_core::updates::Update;
+use muse_core::{Event, Muse, Setup, Work, drag, extension, media, palette, sync, updates, video};
 use rusqlite::Connection;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -44,7 +45,18 @@ fn event_json(event: Event) -> Value {
         Event::Tagging(w) => work("tagging", w),
         Event::Indexing(w) => work("indexing", w),
         Event::LibraryChanged => json!(["changed"]),
+        Event::Update(update) => json!(["update", update_json(&update)]),
     }
+}
+
+fn update_json(update: &Update) -> Value {
+    json!({
+        "version": update.version,
+        "notes": update.notes,
+        "pkgUrl": update.address,
+        "size": update.size,
+        "filename": update.filename,
+    })
 }
 
 fn summary(summary: &muse_core::import::Summary) -> Value {
@@ -116,7 +128,7 @@ fn main() -> Result<()> {
     let events: Events = Arc::default();
     let heard = events.clone();
     let hear = move |event| heard.lock().expect("no one panics").push(event_json(event));
-    let muse = Muse::open(user_data, ollama(), Arc::new(hear))?;
+    let muse = Muse::open(setup(user_data), Arc::new(hear))?;
     let mut side = Rust {
         db: muse.connect()?,
         muse,
@@ -198,8 +210,25 @@ fn found(matches: &[Match]) -> Value {
         .collect()
 }
 
+/// An address nothing answers at, unless told otherwise.
+fn address(variable: &str) -> String {
+    std::env::var(variable).unwrap_or_else(|_| "http://127.0.0.1:1".into())
+}
+
 fn ollama() -> Ollama {
-    Ollama::new(std::env::var("MUSE_OLLAMA").unwrap_or_else(|_| "http://127.0.0.1:1".into()))
+    Ollama::new(address("MUSE_OLLAMA"))
+}
+
+/// Nothing of the real Muse's: not its port, nor the engine or extension it comes with.
+fn setup(user_data: &Path) -> Setup {
+    let resources = std::env::var_os("MUSE_RESOURCES").unwrap_or_else(|| "/nowhere".into());
+    let packaged = std::env::var_os("MUSE_PACKAGED").is_some();
+    Setup {
+        ollama: address("MUSE_OLLAMA"),
+        releases: address("MUSE_RELEASES"),
+        capture_port: std::env::var("MUSE_PORT").map_or(0, |port| port.parse().unwrap_or(0)),
+        ..Setup::new(user_data.into(), resources.into(), packaged)
+    }
 }
 
 fn sha256(bytes: &[u8]) -> String {
@@ -310,10 +339,9 @@ impl Rust {
                 give(similarity::save(db, similarity::Changes { floor, max_results })?.to_json())
             }
 
-            "preferences:get" => give(muse.preferences().get()),
+            "preferences:get" => give(muse.preferences()),
             "preferences:set" => {
-                let mut prefs = muse.preferences();
-                let changed = prefs.change(|p| {
+                let changed = muse.change_preferences(|p| {
                     let on = |key: &str| first.get(key).and_then(Value::as_bool);
                     p.check_updates_on_launch =
                         on("checkUpdatesOnLaunch").unwrap_or(p.check_updates_on_launch);
@@ -452,7 +480,6 @@ impl Rust {
             "app:palettes" => give(muse.fill_in_palettes()?),
             "app:start" => {
                 muse.start();
-                muse.engine_ready();
                 Ok(Value::Null)
             }
             "app:upgradeIndex" => give(muse.upgrade_index()?),
@@ -464,6 +491,80 @@ impl Rust {
                 Ok(Value::Null)
             }
             "app:events" => give(std::mem::take(&mut *events.lock().expect("no one panics"))),
+            "app:stop" => {
+                muse.stop();
+                Ok(Value::Null)
+            }
+            "app:listening" => give(muse.is_listening_for_captures()),
+            "app:libraryInfo" => {
+                let info = muse.library_info()?;
+                // Its size depends on when it was last tidied.
+                let database: u64 = ["library.db", "library.db-wal", "library.db-shm"]
+                    .iter()
+                    .filter_map(|name| Some(std::fs::metadata(library.join(name)).ok()?.len()))
+                    .sum();
+                Ok(
+                    json!({ "items": info.items, "trashed": info.trashed, "bytes": info.bytes - database }),
+                )
+            }
+            "app:checkForUpdate" => {
+                let found = muse.check_for_update();
+                Ok(json!({
+                    "update": found.iter().flatten().next().map(update_json),
+                    "error": found.as_ref().err().map(ToString::to_string),
+                }))
+            }
+            "update:isNewer" => give(updates::is_newer(id, second.as_str().unwrap_or_default())),
+            "update:download" => {
+                let mut said = Vec::new();
+                let update = Update {
+                    version: String::new(),
+                    notes: String::new(),
+                    address: text(first.get("pkgUrl")).unwrap_or_default(),
+                    size: first["size"].as_u64().unwrap_or(0),
+                    filename: text(first.get("filename")).unwrap_or_default(),
+                };
+                let path =
+                    updates::download(&update, |done, total| said.push(json!([done, total])))?;
+                Ok(json!({
+                    "name": path.file_name().map(|n| n.to_string_lossy()),
+                    "hash": sha256(&std::fs::read(&path)?),
+                    "last": said.last(),
+                }))
+            }
+            "engine:start" => Ok(match muse.start_engine() {
+                Ok(()) => json!({ "running": true }),
+                Err(failure) => json!({
+                    "running": false,
+                    "message": failure.reason.to_string(),
+                    "detail": failure.detail,
+                }),
+            }),
+            "engine:status" => {
+                let status = muse.ai_status();
+                Ok(json!([
+                    status.running,
+                    status.has_vision_model,
+                    status.has_embed_model
+                ]))
+            }
+            "engine:hasModel" => give(muse.ollama().has_model(id)),
+            "engine:pull" => {
+                let mut said = Vec::new();
+                let pulled = muse
+                    .ollama()
+                    .pull(id, |p| said.push(json!([p.status, p.total, p.completed])));
+                Ok(json!({ "said": said, "error": pulled.err().map(|e| e.to_string()) }))
+            }
+            "extension:install" => give(muse.install_extension()),
+            "extension:id" => give(extension::id(&setup(library).resources)),
+
+            "test:until" => {
+                while !Path::new(id).exists() {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                Ok(Value::Null)
+            }
             "test:pause" => {
                 let ms = first.as_u64().unwrap_or(0);
                 std::thread::sleep(std::time::Duration::from_millis(ms));

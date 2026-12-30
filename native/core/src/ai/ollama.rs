@@ -1,5 +1,6 @@
 //! Asking Ollama, which runs the models on this computer.
 
+use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::time::Duration;
 
@@ -39,6 +40,15 @@ pub struct Brief {
     /// Names and `#rrggbb`s.
     pub colors: Vec<(String, String)>,
     pub monochrome: bool,
+}
+
+/// How the download of a model is going.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pull {
+    pub status: String,
+    /// In bytes, of the part being downloaded; 0 when it isn't downloading.
+    pub total: u64,
+    pub completed: u64,
 }
 
 impl Ollama {
@@ -83,11 +93,77 @@ impl Ollama {
             .to_owned())
     }
 
-    pub fn is_running(&self) -> bool {
-        self.agent
+    /// `127.0.0.1:11434`.
+    pub(crate) fn host(&self) -> &str {
+        self.address
+            .split_once("//")
+            .map_or(&self.address, |(_, host)| host)
+    }
+
+    /// The models it has, or None if it isn't running.
+    fn models(&self) -> Option<Value> {
+        let mut response = self
+            .agent
             .get(format!("{}/api/tags", self.address))
+            .config()
+            // It answers this at once, or is stuck.
+            .timeout_global(Some(Duration::from_secs(10)))
+            .build()
             .call()
-            .is_ok_and(|response| response.status().is_success())
+            .ok()
+            .filter(|response| response.status().is_success())?;
+        // That it answers is enough to be running.
+        Some(response.body_mut().read_json().unwrap_or_default())
+    }
+
+    pub fn is_running(&self) -> bool {
+        self.models().is_some()
+    }
+
+    pub fn has_model(&self, model: &str) -> bool {
+        let Some(models) = self.models() else {
+            return false;
+        };
+        models["models"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|m| m["name"].as_str())
+            .any(|name| {
+                name.strip_prefix(model)
+                    .is_some_and(|tag| tag.is_empty() || tag.starts_with(':'))
+            })
+    }
+
+    /// Downloads a model, or what's new of it.
+    pub fn pull(&self, model: &str, mut progress: impl FnMut(Pull)) -> Result<()> {
+        let body = json!({ "model": model, "stream": true });
+        let mut response = self
+            .agent
+            .post(format!("{}/api/pull", self.address))
+            .header("content-type", "application/json")
+            .send(serde_json::to_string(&body)?)?;
+        if !response.status().is_success() {
+            let why = response.body_mut().read_to_string().unwrap_or_default();
+            let status = response.status().as_u16();
+            bail!("Failed to pull model: {status} {why}");
+        }
+        let body = response.body_mut().with_config().limit(u64::MAX).reader();
+        for line in BufReader::new(body).split(b'\n') {
+            let Ok(said) = serde_json::from_slice::<Value>(&line?) else {
+                continue;
+            };
+            // It has begun by then, so this is how it says it failed.
+            if let Some(why) = said["error"].as_str() {
+                bail!("Failed to pull model: {why}");
+            }
+            progress(Pull {
+                status: said["status"].as_str().unwrap_or_default().into(),
+                total: said["total"].as_u64().unwrap_or(0),
+                completed: said["completed"].as_u64().unwrap_or(0),
+            });
+        }
+        Ok(())
     }
 
     /// Lets the vision model go from memory.

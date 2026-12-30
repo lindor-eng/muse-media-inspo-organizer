@@ -68,9 +68,9 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 
 ## 5. AI (`main/ai/`, `main/ipc-handlers.ts`)
 
-- [ ] **AI-01** `ensureOllamaServer`: uses a running server, else starts the bundled one on 127.0.0.1:11434 with models in `ollama-models`. Overlapping calls share one start; 60 s limit; a stuck server is replaced; stopped on quit. T H
-- [ ] **AI-02** Each start failure gives its reason and message (`shared/ollama-status.ts`); lost executable permissions are repaired. T
-- [ ] **AI-03** `isOllamaServerRunning`, `isModelReady`, `pullModel`, `onPullProgress`. T
+- [~] **AI-01** `ensureOllamaServer`: uses a running server, else starts the bundled one on 127.0.0.1:11434 with models in `ollama-models`. Overlapping calls share one start; 60 s limit; a stuck server is replaced; stopped on quit. T H
+- [~] **AI-02** Each start failure gives its reason and message (`shared/ollama-status.ts`); lost executable permissions are repaired. T
+- [~] **AI-03** `isOllamaServerRunning`, `isModelReady`, `pullModel`, `onPullProgress`. T
 - [~] **AI-04** Stills: thumbnail at 1024 px, same prompt and options, same reading of the reply including its fallbacks. C
 - [~] **AI-05** Video: six frames in a 3 × 2 sheet, 1536 px, same prompt. C
 - [~] **AI-06** Tags and descriptions are written the same way; a refresh never touches tags added by hand or edited titles. T
@@ -106,14 +106,14 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 ## 8. Trash, updates and browser extension
 
 - [~] **SVC-01** Automatic emptying after 7, 30 or 90 days: 15 s after launch, then every 6 hours. T
-- [ ] **SVC-02** `checkForUpdate`: version comparison, `.pkg` choice, no release means up to date; the result is remembered. T
-- [ ] **SVC-03** 12 s after launch when switched on, packaged app only (`onUpdateAvailable`). T
+- [~] **SVC-02** `checkForUpdate`: version comparison, `.pkg` choice, no release means up to date; the result is remembered. T
+- [~] **SVC-03** 12 s after launch when switched on, packaged app only (`onUpdateAvailable`). T
 - [ ] **SVC-04** `downloadUpdate`, `onUpdateProgress`, `installUpdate`: password prompt, cancel, relaunch. H
-- [ ] **SVC-05** Capture server on 127.0.0.1:47821: only the extension's ID and loopback hosts, 512 MB limit, same answers and errors; never fetches an address. T
-- [ ] **SVC-06** Captures: type from the response, unsupported stills become PNG, chosen board, banner and grid refresh. T
-- [ ] **SVC-07** The extension folder is copied beside the library at every launch. T
+- [~] **SVC-05** Capture server on 127.0.0.1:47821: only the extension's ID and loopback hosts, 512 MB limit, same answers and errors; never fetches an address. T
+- [~] **SVC-06** Captures: type from the response, unsupported stills become PNG, chosen board, banner and grid refresh. T
+- [~] **SVC-07** The extension folder is copied beside the library at every launch. T
 - [ ] **SVC-08** `installBrowserExtension`: browser choice, dialog text, path on the clipboard, opens the Extensions page. H
-- [ ] **SVC-09** `getExtensionStatus`; the server starts and stops with its switch. T
+- [~] **SVC-09** `getExtensionStatus`; the server starts and stops with its switch. T
 - [ ] **SVC-10** The extension in Chrome captures an image and a video into the Rust app. H
 
 ## 9. Sync (`main/sync/`)
@@ -225,6 +225,10 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
   why, and an earlier export of the same name stays until the new one is finished.
 - **Temporary files** left by an import or export that was cut short are cleared at the next launch, once
   an hour old. 1.6.0 has code for this but never runs it.
+
+- **A model download that fails part way.** 1.6.0 ignores what Ollama says about it and shows "done".
+  Here it goes back to offering the download, as it does for other failures.
+- **An update that was cut short** isn't offered for installing, and doesn't stay in the temporary folder.
 
 ## In 1.6.0 but not reachable by anyone using it
 

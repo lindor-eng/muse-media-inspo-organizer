@@ -11,7 +11,13 @@ import Database from 'better-sqlite3';
 import * as sqliteVec from 'sqlite-vec';
 import { initDatabase } from '../../../src/main/database/connection';
 import { loadSimilarityPrefs, saveSimilarityPrefs } from '../../../src/main/database/similarity-prefs';
-import { sent } from './electron';
+import { asked, sent } from './electron';
+import { ensureOllamaServer, isModelAvailable, pullModel, stopOllamaServer } from '../../../src/main/ai/ollama-server';
+import { browserExtensionId, installedExtensionDir, syncBrowserExtension } from '../../../src/main/browser-extension';
+import { isCaptureServerListening, startCaptureServer, stopCaptureServer } from '../../../src/main/capture-server';
+import { registerSettingsIpc } from '../../../src/main/settings-ipc';
+import { checkForUpdate, downloadUpdate, isNewerVersion } from '../../../src/main/updater';
+import { OLLAMA_FAILURE_MESSAGE } from '../../../src/shared/ollama-status';
 import { backfillMissingPalettes, extractAndStoreColors } from '../../../src/main/color-extractor';
 import { clearDragStaging, isStagedDragPath, startDragOut } from '../../../src/main/drag-out';
 import { exportLibrary } from '../../../src/main/library-export';
@@ -32,7 +38,7 @@ import { claimDeviceIdentity, markImageChanged } from '../../../src/main/sync/sc
 // Its Ollama is always at one address; send what's meant for that to the stand-in.
 const realFetch = globalThis.fetch;
 globalThis.fetch = ((url: string, init?: RequestInit) =>
-  realFetch(/^http:\/\/(127\.0\.0\.1|localhost):\d+\/api\//.test(String(url)) ? String(url).replace(/^http:\/\/[^/]+/, process.env.MUSE_OLLAMA ?? 'http://127.0.0.1:1') : url, init)) as typeof fetch;
+  realFetch(String(url).startsWith('https://api.github.com/') ? process.env.MUSE_RELEASES ?? 'http://127.0.0.1:1' : /^http:\/\/(127\.0\.0\.1|localhost):\d+\/api\//.test(String(url)) ? String(url).replace(/^http:\/\/[^/]+/, process.env.MUSE_OLLAMA ?? 'http://127.0.0.1:1') : url, init)) as typeof fetch;
 
 type Handler = (event: unknown, ...args: never[]) => unknown;
 
@@ -40,13 +46,15 @@ function handlers(db: Database.Database): Map<string, Handler> {
   const all = new Map<string, Handler>();
   const hooks = registerIpcHandlers(db, { handle: (name: string, handler: Handler) => all.set(name, handler) } as never);
   const add = (name: string, does: (...args: never[]) => unknown) => all.set(name, (_, ...args) => does(...args));
+  // What follows from changing a setting comes with it.
+  const settings = () => { if (!asked.size) registerSettingsIpc(db, hooks.importCaptured); };
   // Only the colours: nothing uses the rows' own ids.
   const colors = all.get('colors:getForImage')!;
   add('colors:getForImage', (id) => (colors(null, id) as { hex_color: string; percentage: number }[]).map(({ hex_color, percentage }) => ({ hex_color, percentage })));
   add('similarity:load', () => loadSimilarityPrefs(db));
   add('similarity:save', (patch) => saveSimilarityPrefs(db, patch));
   add('preferences:get', () => getPreferences());
-  add('preferences:set', (patch) => setPreferences(patch));
+  add('preferences:set', (patch) => { settings(); return setPreferences(patch); });
   add('test:colors', async (id: string, file: string) => {
     await extractAndStoreColors(db, id, file);
     return all.get('colors:getForImage')!(null, id as never);
@@ -107,6 +115,52 @@ function handlers(db: Database.Database): Map<string, Handler> {
     if (channel === 'library:import:dropped') return ['bundle', payload];
     return [channel === 'files-imported' ? 'changed' : channel];
   }));
+  // As `index.ts` does, which can't run here because it opens a window.
+  add('app:start', () => {
+    if (getPreferences().acceptCaptures) startCaptureServer(hooks.importCaptured);
+    settings();
+    syncBrowserExtension();
+    return null;
+  });
+  add('app:stop', () => { stopCaptureServer(); stopOllamaServer(); return null; });
+  add('app:listening', () => isCaptureServerListening());
+  // Its size depends on when it was last tidied.
+  const databaseBytes = () => ['', '-wal', '-shm'].reduce((n, end) => n + (fs.statSync(path.join(process.env.MUSE_USER_DATA_DIR!, `library/library.db${end}`), { throwIfNoEntry: false })?.size ?? 0), 0);
+  add('app:libraryInfo', async () => {
+    const { items, trashed, bytes } = (await asked.get('library:info')!()) as { items: number; trashed: number; bytes: number };
+    return { items, trashed, bytes: bytes - databaseBytes() };
+  });
+  add('app:checkForUpdate', async () => {
+    const { updateAvailable, info, error } = await checkForUpdate();
+    setPreferences({ lastUpdateCheck: { at: Date.now(), upToDate: !updateAvailable && !error, latestVersion: info?.version ?? null, error: error ?? null } });
+    if (info) delete (info as Partial<typeof info>).currentVersion;
+    return { update: info ?? null, error: error ?? null };
+  });
+  add('update:isNewer', (candidate: string, current: string) => isNewerVersion(candidate, current));
+  add('update:download', async (info: Parameters<typeof downloadUpdate>[0]) => {
+    let last: unknown = null;
+    const file = await downloadUpdate(info, (p) => { last = [p.completed, p.total]; });
+    return { name: path.basename(file), hash: crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'), last };
+  });
+  add('engine:start', async () => {
+    const { running, reason, detail } = await ensureOllamaServer();
+    return running ? { running } : { running, message: OLLAMA_FAILURE_MESSAGE[reason!], detail: detail ?? null };
+  });
+  add('engine:status', async () => {
+    settings();
+    const s = (await asked.get('ai:status')!()) as { engineRunning: boolean; visionReady: boolean; embedReady: boolean };
+    return [s.engineRunning, s.visionReady, s.embedReady];
+  });
+  add('engine:hasModel', (model: string) => isModelAvailable(model));
+  add('engine:pull', async (model: string) => {
+    const said: unknown[] = [];
+    let error: string | null = null;
+    try { await pullModel(model, (p) => said.push([p.status, p.total ?? 0, p.completed ?? 0])); } catch (err) { error = (err as Error).message; }
+    return { said, error };
+  });
+  add('extension:install', () => { syncBrowserExtension(); return installedExtensionDir(); });
+  add('extension:id', () => browserExtensionId());
+  add('test:until', async (file: string) => { while (!fs.existsSync(file)) await new Promise((r) => setTimeout(r, 10)); return null; });
   add('test:pause', async (ms: number) => { await new Promise((r) => setTimeout(r, ms)); return null; });
   add('test:sql', (sql: string) => { db.exec(sql); return null; });
 
@@ -264,7 +318,7 @@ async function main(): Promise<void> {
         const handler = all.get(name as string);
         if (!handler) throw new Error('1.6.0 has no such thing');
         // Some of 1.6.0's promises never settle; without the timer Node would just quit.
-      const never = new Promise((_, no) => setTimeout(() => no(new Error('never finished')), name === 'app:wait' ? 60_000 : 8000).unref());
+      const never = new Promise((_, no) => setTimeout(() => no(new Error('never finished')), /^(app:wait|test:until)$/.test(name as string) ? 60_000 : 8000).unref());
       const alive = setInterval(() => {}, 1000);
       result = (await Promise.race([handler(null, ...(args as never[])), never]).finally(() => clearInterval(alive))) ?? null;
       } catch (err) {

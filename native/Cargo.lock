@@ -2824,6 +2824,8 @@ name = "muse-core"
 version = "2.0.0-dev"
 dependencies = [
  "anyhow",
+ "httparse",
+ "libc",
  "libloading",
  "libm",
  "log",

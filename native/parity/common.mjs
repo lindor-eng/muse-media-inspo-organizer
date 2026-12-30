@@ -25,6 +25,8 @@ export async function bundle(input, file) {
   await build({
     input, platform: 'node', logLevel: 'warn',
     external: ['better-sqlite3', 'sqlite-vec', 'sharp', /^node-vibrant/, 'bonjour-service'],
+    // A Muse that's running has the real port, and Electron won't say its resources are elsewhere.
+    plugins: [{ name: 'elsewhere', transform: (code, id) => (id.includes('/src/main/') ? code.replace('CAPTURE_PORT = 47821', 'CAPTURE_PORT = Number(process.env.MUSE_PORT ?? 1)').replaceAll('process.resourcesPath', 'process.env.MUSE_RESOURCES') : null) }],
     resolve: { alias: { electron: path.join(native, 'parity/old/electron.ts') } },
     output: { file, format: 'cjs' },
   });
@@ -51,7 +53,7 @@ function start(command, args, dir, input = '', env = {}) {
   fs.mkdirSync(TMPDIR, { recursive: true });
   return new Promise((done, fail) => {
     const child = spawn(command, args, {
-      timeout: 120_000,
+      timeout: 60_000,
       env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', NODE_PATH: path.join(repo, 'node_modules'), MUSE_USER_DATA_DIR: dir, MUSE_REPO: repo, TMPDIR, ...env },
     });
     let out = '', err = '';
@@ -65,13 +67,13 @@ function start(command, args, dir, input = '', env = {}) {
 }
 export const electron = path.join(repo, 'node_modules/.bin/electron');
 let answers = 0;
-async function ask(what, dir, input) {
+async function ask(what, dir, input, env) {
   const file = path.join(work, `answer-${++answers}.json`);
-  await run(electron, [old, what], dir, input, { MUSE_OUT: file, ...environment.old });
+  await run(electron, [old, what], dir, input, { MUSE_OUT: file, ...environment.old, ...env });
   return JSON.parse(fs.readFileSync(file, 'utf-8').replaceAll(dir, 'DIR'));
 }
-export const oldRun = (dir, ops) => ask('run', dir, JSON.stringify(ops));
-export const rustRun = async (dir, ops) => JSON.parse((await run(rust, [dir], dir, JSON.stringify(ops), environment.rust)).replaceAll(dir, 'DIR'));
+export const oldRun = (dir, ops, env) => ask('run', dir, JSON.stringify(ops), env);
+export const rustRun = async (dir, ops, env) => JSON.parse((await run(rust, [dir], dir, JSON.stringify(ops), { ...environment.rust, ...env })).replaceAll(dir, 'DIR'));
 export const dump = (dir) => ask('dump', dir);
 
 /** Copies only the library and preferences, sharing the files' blocks. */
@@ -108,7 +110,7 @@ export function tidy(value, known) {
       });
     }
     if (typeof v === 'boolean') return Number(v);
-    if (key === 'version' && v >= started - 2000) return 'now';
+    if ((key === 'version' || key === 'at') && v >= started - 2000) return 'now';
     if (v?.type === 'Buffer') return Buffer.from(v.data).toString('hex');
     if (key === 'phash' && Array.isArray(v)) return Buffer.from(v).toString('hex');
     if (Array.isArray(v)) return byName(v, known).map((x) => walk(x));
@@ -138,13 +140,14 @@ export function report(what, a, b, known, note = '') {
 export const withoutOurs = (d) => ({ ...d, rows: { ...d.rows, settings: d.rows.settings.filter((s) => s.key !== 'native_opened') } });
 const idsIn = (d) => new Set(JSON.stringify(d).match(/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}|\b[0-9a-f]{32}\b/g));
 
-/** Both do `ops` to copies of `from`; answers, databases and preferences must match. */
-export async function both(what, from, ops) {
+/** Both do `ops` to copies of `from`; answers, databases and preferences must match. `env` is more for
+    each side's environment, and `meanwhile` goes on beside them, given both folders. */
+export async function both(what, from, ops, { env = {}, meanwhile } = {}) {
   const name = what.replace(/\W+/g, '-');
   const [a, b] = [copy(from, `${name}-old`), copy(from, `${name}-rust`)];
   const before = from ? await dump(copy(from, `${name}-before`)) : {};
   const known = from ? idsIn(before) : new Set();
-  const [x, y] = await Promise.all([oldRun(a, ops), rustRun(b, ops)]);
+  const [x, y] = await Promise.all([oldRun(a, ops, env.old), rustRun(b, ops, env.rust), meanwhile?.(a, b)]);
   const threw = (v) => v.map((r) => (r?.threw ? 'threw' : r));
   if (process.env.VERBOSE) x.forEach((r, i) => { if (r?.threw || y[i]?.threw) console.log(`    1.6.0: ${r?.threw}\n    Rust:  ${y[i]?.threw}`); });
   x.forEach((r, i) => { if (/never finished/.test(r?.threw)) console.log(`  1.6.0 never finishes ${JSON.stringify(ops[i]).replaceAll(work, '')}`); });
@@ -162,13 +165,14 @@ export async function both(what, from, ops) {
   const [da, db] = await Promise.all([dump(a), dump(b)]);
   const rows = Object.values(da.rows).reduce((n, r) => n + r.length, 0);
   report(`${what}: database`, da, withoutOurs(db), known, `, ${rows} rows, ${da.schema.length} tables, indexes and triggers`);
-  const prefs = (dir) => { try { return fs.readFileSync(path.join(dir, 'preferences.json'), 'utf-8'); } catch { return null; } };
+  const prefs = (dir) => { try { return fs.readFileSync(path.join(dir, 'preferences.json'), 'utf-8').replace(/"at": (\d{13})\b/, (at, ms) => (ms >= started ? '"at": now' : at)).replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, (id) => (known.has(id) ? id : 'new')); } catch { return null; } };
   if (prefs(a) !== prefs(b)) { problems.count++; console.log(`✗ ${what}: preferences.json\n${prefs(a)}\n${prefs(b)}`); }
   return { a, b };
 }
 
 /** Builds both sides, does the checks, says how it went and tidies up. */
 export async function compare(checks) {
+  setTimeout(() => { console.error('gave up after 90 seconds'); process.exit(1); }, 90_000).unref();
   try {
     execFileSync('cargo', ['build', '--release', '-q', '-p', 'muse-core', '--example', 'library'], { cwd: native, stdio: 'inherit' });
     await bundle(path.join(native, 'parity/old/library.ts'), old);

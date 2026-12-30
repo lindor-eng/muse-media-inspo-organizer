@@ -6,17 +6,20 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
 use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use rusqlite::Connection;
 
-use crate::ai::ollama::Ollama;
+use crate::ai::engine::{Engine, Failure};
+use crate::ai::ollama::{EMBED_MODEL, Ollama, VISION_MODEL};
 use crate::ai::{embeddings, tagging};
 use crate::db::{self, folders, images};
 use crate::drag::Staging;
+use crate::http::Server;
 use crate::import::{Imported, Importer, Outcome, Progress, Summary, Totals};
-use crate::preferences::PreferencesFile;
+use crate::preferences::{Preferences, PreferencesFile, UpdateCheck};
 use crate::queue::{Lane, Queue};
-use crate::{bundle, palette};
+use crate::updates::{self, Update};
+use crate::{bundle, capture, extension, palette, time};
 
 /// Something for the window to show.
 #[derive(Clone, Debug, PartialEq)]
@@ -28,6 +31,51 @@ pub enum Event {
     Indexing(Work),
     /// Something other than the window changed what's in the library.
     LibraryChanged,
+    /// There's a newer Muse. Only said after the check at launch.
+    Update(Update),
+}
+
+/// Where this Muse keeps things and what it talks to.
+#[derive(Clone, Debug)]
+pub struct Setup {
+    pub user_data: PathBuf,
+    /// Holds what comes with Muse: the folders `ollama` and `browser-extension`.
+    pub resources: PathBuf,
+    /// An installed Muse, rather than one being developed.
+    pub packaged: bool,
+    pub ollama: String,
+    pub releases: String,
+    pub capture_port: u16,
+}
+
+impl Setup {
+    pub fn new(user_data: PathBuf, resources: PathBuf, packaged: bool) -> Self {
+        Self {
+            user_data,
+            resources,
+            packaged,
+            ollama: "http://127.0.0.1:11434".into(),
+            releases: updates::RELEASES.into(),
+            capture_port: capture::PORT,
+        }
+    }
+}
+
+/// For Settings.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LibraryInfo {
+    /// Not in the Trash.
+    pub items: i64,
+    pub trashed: i64,
+    pub bytes: u64,
+}
+
+/// For Settings.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AiStatus {
+    pub running: bool,
+    pub has_vision_model: bool,
+    pub has_embed_model: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -45,8 +93,11 @@ pub type Events = Arc<dyn Fn(Event) + Send + Sync>;
 pub struct Muse(Arc<Inner>);
 
 struct Inner {
+    setup: Setup,
     library: PathBuf,
     ollama: Ollama,
+    engine: Engine,
+    captures: Mutex<Option<Server>>,
     preferences: Mutex<PreferencesFile>,
     queue: Queue,
     staging: Staging,
@@ -54,19 +105,28 @@ struct Inner {
 }
 
 impl Muse {
-    /// Readies the library in `user_data`. Nothing goes on by itself until [`Muse::start`].
-    pub fn open(user_data: &Path, ollama: Ollama, events: Events) -> Result<Self> {
-        let library = db::library_dir(user_data);
+    /// Readies the library. Nothing goes on by itself until [`Muse::start`].
+    pub fn open(setup: Setup, events: Events) -> Result<Self> {
+        let library = db::library_dir(&setup.user_data);
         drop(db::open(&library)?);
+        let ollama = Ollama::new(&setup.ollama);
+        let engine = Engine::new(
+            ollama.clone(),
+            setup.resources.join("ollama"),
+            setup.user_data.join("ollama-models"),
+            setup.packaged,
+        );
         let queue = Queue::new(library.join("library.db"), ollama.clone(), events.clone());
-        let preferences = Mutex::new(PreferencesFile::open(user_data));
-        let staging = Staging::default();
+        let preferences = Mutex::new(PreferencesFile::open(&setup.user_data));
         Ok(Self(Arc::new(Inner {
+            setup,
             library,
             ollama,
+            engine,
+            captures: Mutex::default(),
             preferences,
             queue,
-            staging,
+            staging: Staging::default(),
             events,
         })))
     }
@@ -81,11 +141,32 @@ impl Muse {
         db::connect(&self.0.library.join("library.db"))
     }
 
-    pub fn preferences(&self) -> MutexGuard<'_, PreferencesFile> {
+    fn preferences_file(&self) -> MutexGuard<'_, PreferencesFile> {
         self.0
             .preferences
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn preferences(&self) -> Preferences {
+        self.preferences_file().get().clone()
+    }
+
+    /// Changes them and does what follows from it.
+    pub fn change_preferences(&self, change: impl FnOnce(&mut Preferences)) -> Preferences {
+        let (before, after) = {
+            let mut file = self.preferences_file();
+            let before = file.get().clone();
+            (before, file.change(change).clone())
+        };
+        if after.accept_captures != before.accept_captures {
+            self.listen_for_captures(after.accept_captures);
+        }
+        if after.empty_trash_after_days != before.empty_trash_after_days {
+            // Deleting files can take a while.
+            self.later(0, None, |muse| muse.sweep_trash().map(drop));
+        }
+        after
     }
 
     pub fn ollama(&self) -> &Ollama {
@@ -169,7 +250,7 @@ impl Muse {
     /// Something from the browser extension. The window didn't ask for it, so is told.
     pub fn import_captured(&self, bytes: &[u8], filename: &str) -> Result<Imported> {
         let db = self.connect()?;
-        let wanted = self.preferences().get().capture_folder_id.clone();
+        let wanted = self.preferences().capture_folder_id;
         let board = match wanted {
             Some(id) => folders::get(&db, &id)?.map(|board| board.id),
             None => None,
@@ -205,7 +286,7 @@ impl Muse {
                 log::warn!("couldn't store the colours of {}: {e}", imported.id);
             }
         }
-        if self.preferences().get().describe_imports {
+        if self.preferences().describe_imports {
             let ids: Vec<_> = new.iter().map(|imported| imported.id.clone()).collect();
             self.0.queue.add(&ids, Lane::User, false);
         }
@@ -229,21 +310,148 @@ impl Muse {
         Ok(ids.len())
     }
 
+    // MARK: - The AI's engine
+
+    /// Has Ollama running, or says why it can't be. Asking again after a failure
+    /// tries again.
+    pub fn start_engine(&self) -> Result<(), Failure> {
+        self.0.engine.ensure()
+    }
+
+    pub fn ai_status(&self) -> AiStatus {
+        let ollama = &self.0.ollama;
+        let running = ollama.is_running();
+        AiStatus {
+            running,
+            has_vision_model: running && ollama.has_model(VISION_MODEL),
+            has_embed_model: running && ollama.has_model(EMBED_MODEL),
+        }
+    }
+
+    // MARK: - The browser extension
+
+    fn captures(&self) -> MutexGuard<'_, Option<Server>> {
+        self.0
+            .captures
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn is_listening_for_captures(&self) -> bool {
+        self.captures().is_some()
+    }
+
+    fn listen_for_captures(&self, listen: bool) {
+        let mut captures = self.captures();
+        if !listen {
+            *captures = None;
+        } else if captures.is_none() {
+            let muse = Arc::downgrade(&self.0);
+            let Setup {
+                resources,
+                capture_port,
+                ..
+            } = &self.0.setup;
+            let server = capture::start(
+                *capture_port,
+                extension::id(resources),
+                move |bytes, name| {
+                    let inner = muse.upgrade().context("Muse is quitting")?;
+                    Self(inner).import_captured(bytes, name)
+                },
+            );
+            match server {
+                Ok(server) => *captures = Some(server),
+                // Another Muse has the port, most likely. Only the extension goes without.
+                Err(e) => log::warn!("couldn't listen for the browser extension: {e}"),
+            }
+        }
+    }
+
+    /// Copies the extension to where browsers can load it, and gives that.
+    pub fn install_extension(&self) -> PathBuf {
+        let Setup {
+            user_data,
+            resources,
+            ..
+        } = &self.0.setup;
+        // At worst it's the one from before.
+        if let Err(e) = extension::install(resources, user_data) {
+            log::warn!("couldn't copy the browser extension: {e}");
+        }
+        extension::installed(user_data)
+    }
+
+    // MARK: - New versions
+
+    /// Looks for a newer Muse. What's found is remembered for Settings.
+    pub fn check_for_update(&self) -> Result<Option<Update>> {
+        let found = updates::check(&self.0.setup.releases, crate::VERSION);
+        let check = UpdateCheck {
+            at: time::millis(std::time::SystemTime::now()),
+            up_to_date: matches!(found, Ok(None)),
+            latest_version: found.iter().flatten().next().map(|u| u.version.clone()),
+            error: found.as_ref().err().map(ToString::to_string),
+        };
+        self.preferences_file()
+            .change(|p| p.last_update_check = Some(check));
+        found
+    }
+
+    // MARK: - For Settings
+
+    /// Measures every file, so it can take a moment.
+    pub fn library_info(&self) -> Result<LibraryInfo> {
+        let (items, trashed) = self.connect()?.query_row(
+            "SELECT COUNT(*), COALESCE(SUM(is_trashed), 0) FROM images",
+            [],
+            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
+        )?;
+        Ok(LibraryInfo {
+            items: items - trashed,
+            trashed,
+            bytes: bytes_in(&self.0.library),
+        })
+    }
+
     // MARK: - By itself
 
     /// Clears up after last time, and sets going what Muse does by itself.
     pub fn start(&self) {
         self.0.staging.clear();
         bundle::clear_leftovers();
+        self.listen_for_captures(self.preferences().accept_captures);
+        self.later(0, None, |muse| {
+            muse.install_extension();
+            Ok(())
+        });
+        self.later(0, None, |muse| {
+            match muse.start_engine() {
+                Ok(()) => muse.later(10, None, |muse| muse.upgrade_captions().map(drop)),
+                // Settings and the AI's own dialog say so.
+                Err(failure) => log::warn!("the AI isn't available: {failure:?}"),
+            }
+            Ok(())
+        });
         // Spread out, so none competes with the window appearing.
         self.later(5, None, Self::fill_in_palettes);
         self.later(8, None, Self::upgrade_index);
         self.later(15, Some(6 * 60 * 60), |muse| muse.sweep_trash().map(drop));
+        if self.0.setup.packaged && self.preferences().check_updates_on_launch {
+            self.later(12, None, |muse| {
+                // Someone who asks for a check is told what went wrong; this one is quiet.
+                if let Some(update) = muse.check_for_update()? {
+                    muse.say(Event::Update(update));
+                }
+                Ok(())
+            });
+        }
     }
 
-    /// To be called once Ollama is up.
-    pub fn engine_ready(&self) {
-        self.later(10, None, |muse| muse.upgrade_captions().map(drop));
+    /// To be called as Muse quits.
+    pub fn stop(&self) {
+        self.listen_for_captures(false);
+        self.0.engine.stop();
     }
 
     fn later(&self, seconds: u64, every: Option<u64>, job: fn(&Self) -> Result<()>) {
@@ -297,7 +505,7 @@ impl Muse {
 
     /// Deletes what's been in the Trash longer than Settings allow.
     pub fn sweep_trash(&self) -> Result<usize> {
-        let days = self.preferences().get().empty_trash_after_days;
+        let days = self.preferences().empty_trash_after_days;
         if days == 0 {
             return Ok(0);
         }
@@ -308,4 +516,15 @@ impl Muse {
         }
         Ok(deleted)
     }
+}
+
+fn bytes_in(dir: &Path) -> u64 {
+    let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    entries
+        .map(|entry| match entry.metadata() {
+            Ok(about) if about.is_dir() => bytes_in(&entry.path()),
+            Ok(about) if about.is_file() => about.len(),
+            _ => 0,
+        })
+        .sum()
 }

@@ -4,7 +4,7 @@ import os from 'node:os';
 const nothing = () => undefined;
 
 export const app = {
-  isPackaged: false,
+  isPackaged: Boolean(process.env.MUSE_PACKAGED),
   getPath: (name: string) => (name === 'temp' ? os.tmpdir() : process.env.MUSE_USER_DATA_DIR),
   getAppPath: () => process.env.MUSE_REPO,
   getVersion: () => '1.6.0',
@@ -17,7 +17,9 @@ export const BrowserWindow = { getAllWindows: () => [window], getFocusedWindow: 
 export const clipboard = { writeImage: nothing, writeText: nothing };
 export const nativeImage = { createFromPath: () => ({ isEmpty: () => true }), createFromBuffer: (png: Buffer) => ({ isEmpty: () => false, png }) };
 export const safeStorage = { isEncryptionAvailable: () => false };
-export const ipcMain = { handle: nothing, on: nothing };
+/** What the window can ask for, besides what `ipc-handlers.ts` is given its own list for. */
+export const asked = new Map<string, (...args: unknown[]) => unknown>();
+export const ipcMain = { handle: (name: string, does: (...args: unknown[]) => unknown) => asked.set(name, does), on: nothing };
 export const dialog = {};
 export const shell = {};
 export const powerMonitor = { on: nothing };
