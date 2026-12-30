@@ -106,6 +106,13 @@ export const scenes = [
     key('right'), wait(800), shot('video-nudged'), ...click(600, 300), wait(300), key('escape'), wait(700), shot('video-closed'),
   ] },
   { name: 'drawing', steps: [...start, drop(700, 400, { files: ['$MADE/drawing.svg'] }), wait(1500), ...away, shot('drawing'), ...click(320, 150), wait(1200), ...away, shot('drawing-open')] },
+  { name: 'bundles', steps: [
+    ...start, { old: { do: 'menu', item: 'Export Library…', path: '$MADE/old.muse' }, new: { do: 'menu', item: 'Export Library…', path: '$MADE/new.muse' } }, wait(1500), shot('exported'), wait(3500), shot('export-gone'),
+    { do: 'menu', item: 'Import Library…', path: '$MADE/drawing.svg' }, wait(700), shot('import-failed'), key('escape'), wait(300),
+    { old: { do: 'menu', item: 'Import Library…', path: '$MADE/old.muse' }, new: { do: 'menu', item: 'Import Library…', path: '$MADE/old.muse' } }, wait(2000), shot('duplicate'),
+    ...click(900, 700), wait(300), shot('import-cancelled'), { do: 'menu', item: 'Import Library…', path: '$MADE/old.muse' }, wait(2000),
+    ...click(920, 677), wait(700), ...click(450, 632), wait(300), shot('duplicate-rest'), ...click(810, 677), wait(2500), shot('import-done'),
+  ] },
   { name: 'no-ai', steps: [...start, ...click(680, 150), wait(1000), ...away, shot('no-ai')] },
   { name: 'details', steps: [
     ...start, ...click(680, 150), wait(1000), ...click(1200, 105), wait(300), ...away, shot('titling'), text(' more'), key('enter'), wait(500), shot('titled'),

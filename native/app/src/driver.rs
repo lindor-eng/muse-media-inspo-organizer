@@ -91,6 +91,11 @@ enum Step {
         y: f32,
         n: usize,
     },
+    /// A menu item that asks for a file, and the file.
+    Menu {
+        item: String,
+        path: PathBuf,
+    },
     /// As though Muse had said it, by the name 1.6.0 gives it.
     Tell {
         channel: String,
@@ -372,6 +377,16 @@ impl Driver {
                     first_mouse: false,
                 };
                 self.send(PlatformInput::MouseDown(press), cx)?;
+            }
+            Step::Menu { item, path } => {
+                self.window.update(cx, |shell, _, cx| {
+                    shell.bundles.update(cx, |bundles, cx| match item.as_str() {
+                        "Export Library…" => bundles.export(path, cx),
+                        "Import Library…" => bundles.import(path, cx),
+                        other => log::error!("no menu item called {other}"),
+                    })
+                })?;
+                self.frame(cx)?;
             }
             Step::Tell { channel, value } => {
                 let event = event(&channel, value)?;

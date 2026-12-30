@@ -3,6 +3,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod assets;
+mod bundles;
 mod choices;
 #[cfg(target_os = "macos")]
 mod clip_mac;

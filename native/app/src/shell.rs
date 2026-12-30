@@ -8,6 +8,7 @@ use gpui::{
     ModifiersChangedEvent, Subscription, Window, deferred, div, prelude::*,
 };
 
+use crate::bundles::Bundles;
 use crate::details::Details;
 use crate::focus::Focus;
 use crate::grid::Grid;
@@ -28,6 +29,7 @@ pub struct Shell {
     open: Entity<Focus>,
     details: Entity<Details>,
     ai: Entity<AiToast>,
+    pub bundles: Entity<Bundles>,
     focus: FocusHandle,
     _watch: Vec<Subscription>,
 }
@@ -68,6 +70,7 @@ impl Shell {
             open: cx.new(|cx| Focus::new(store.clone(), window, cx)),
             details: cx.new(|cx| Details::new(store.clone(), window, cx)),
             ai: cx.new(|cx| AiToast::new(store.clone(), cx)),
+            bundles: cx.new(|cx| Bundles::new(store.clone(), cx)),
             store,
             focus,
             _watch,
@@ -113,6 +116,7 @@ impl Shell {
             self.store.update(cx, |store, _| store.incoming = false);
             self.grid.update(cx, |grid, cx| grid.escape(cx));
             self.open.update(cx, |open, cx| open.close(cx));
+            self.bundles.update(cx, |bundles, cx| bundles.dismiss(cx));
         }
         let by = match pressed.key.as_str() {
             "left" => -1,
@@ -190,6 +194,7 @@ impl Render for Shell {
         window.set_rem_size(gpui::px(16. * store.choices.scale()));
         let incoming = store.incoming;
         let canvas = self.grid.read(cx).canvas();
+        self.bundles.update(cx, |bundles, _| bundles.over = canvas);
         let below = window.viewport_size().height - canvas.bottom();
         let toolbar = self
             .grid
@@ -239,6 +244,7 @@ impl Render for Shell {
                 )
                 .with_priority(40),
             )
+            .child(self.bundles.clone())
             .when(incoming, |shell| {
                 shell.child(
                     deferred(

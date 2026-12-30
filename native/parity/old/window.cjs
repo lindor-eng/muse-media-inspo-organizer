@@ -1,5 +1,5 @@
 // Runs 1.6.0 with its window hidden, doing what `parity/window.mjs` sends it a line at a time.
-const { app, BrowserWindow, Menu, clipboard, ipcMain } = require('electron');
+const { app, BrowserWindow, Menu, clipboard, dialog, ipcMain } = require('electron');
 const fs = require('node:fs');
 const readline = require('node:readline');
 
@@ -111,6 +111,13 @@ const does = {
     fs.writeFileSync(to, picture.toPNG());
   },
   script: ({ code }) => window.webContents.executeJavaScript(code),
+  // A menu item that asks for a file, answered with this one.
+  menu: ({ item, path }) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: path });
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] });
+    // Its own click looks for a window in front, and this one never is.
+    window.webContents.send(item.startsWith('Export') ? 'menu:exportLibrary' : 'menu:importLibrary');
+  },
   tell: ({ channel, value }) => window.webContents.send(channel, value),
 };
 

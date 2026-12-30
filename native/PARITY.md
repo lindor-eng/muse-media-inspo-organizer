@@ -95,10 +95,10 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 
 ## 7. Export, import and drag-out (`main/library-export.ts`, `library-import.ts`, `drag-out.ts`)
 
-- [~] **LIB-01** `chooseSaveLibraryBundle`, `exportLibrary`, `onLibraryExportProgress`: "Muse Library <date>.muse", same contents; 1.6.0 can import it. C
-- [~] **LIB-02** `chooseOpenLibraryBundle`, `inspectImportLibrary`: counts, duplicates, both thumbnails; "not a Muse export" error. C
-- [~] **LIB-03** `applyImportLibrary`, `onLibraryImportProgress`: keep or replace; boards, tags, colours, embeddings; older bundles; nothing changes if a file copy fails. C T
-- [~] **LIB-04** `cancelImportLibrary`; leftover temporary folders removed after an hour. T
+- [x] **LIB-01** `chooseSaveLibraryBundle`, `exportLibrary`, `onLibraryExportProgress`: "Muse Library <date>.muse", same contents; 1.6.0 can import it. C
+- [x] **LIB-02** `chooseOpenLibraryBundle`, `inspectImportLibrary`: counts, duplicates, both thumbnails; "not a Muse export" error. C
+- [x] **LIB-03** `applyImportLibrary`, `onLibraryImportProgress`: keep or replace; boards, tags, colours, embeddings; older bundles; nothing changes if a file copy fails. C T
+- [x] **LIB-04** `cancelImportLibrary`; leftover temporary folders removed after an hour. T
 - [~] **LIB-05** `startDrag`: drags copies, never the library's own files, named as shown in Muse with the stored type's extension, "photo 2.jpg" for clashes, original dates; 128 pt picture. T H
 - [~] **LIB-06** Copies are cleared at launch and after an hour; dropping them back on Muse imports nothing. T
 - [ ] **LIB-07** `copyImageToClipboard`: the original at full size, pasted into other apps. For a video nothing is copied and no message shows. T H
@@ -187,8 +187,8 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - [ ] **DLG-02** Update AI Model: every state in `ModelUpdateDialog.tsx`, with the time estimate. S
 - [ ] **DLG-03** Software Update: every state in `UpdateDialog.tsx`; highlights, warnings and full notes from `lib/release-notes.ts`. S T
 - [ ] **DLG-04** New board: AI and empty modes, limits 3–100, default 24, name taken from the prompt, every stage. S T
-- [ ] **DLG-05** Import Library: reading, duplicates side by side, apply to the rest, progress, done, error. S
-- [ ] **DLG-06** Export toast: stages, done and error for 3 s. S
+- [x] **DLG-05** Import Library: reading, duplicates side by side, apply to the rest, progress, done, error. S
+- [x] **DLG-06** Export toast: stages, done and error for 3 s. S
 - [x] **DLG-07** AI toast: messages, count, moving colour halo, pulse when work is added, gone 2.5 s after finishing. S H
 - [x] **DLG-08** Sync toast: 5 s, combines syncs within 1.5 s, sits above the AI toast. S T
 - [ ] **DLG-09** Esc and clicking outside close each dialog exactly where they do now. H
@@ -238,6 +238,7 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
   copies the picture.
 - **Leaving a picture with its title half changed** forgets the change. 1.6.0 can save it on the next one opened.
 - **Esc after dragging a video's time line** closes the picture. In 1.6.0 it does nothing until something else is clicked.
+- **When an export or import fails** it says why, without "Error invoking remote method…" before it.
 - **The empty board** stays centred while the import banner shows. 1.6.0 pushes it down and adds a scrollbar.
 
 - **A model download that fails part way.** 1.6.0 ignores what Ollama says about it and shows "done".

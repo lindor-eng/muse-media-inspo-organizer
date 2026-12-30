@@ -74,6 +74,11 @@ fn scratch(prefix: &str) -> io::Result<TempDir> {
 
 // MARK: - Export
 
+/// The day in a new bundle's suggested name.
+pub fn today() -> String {
+    crate::time::iso(std::time::SystemTime::now())[..10].into()
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Exported {
     pub originals: usize,
@@ -352,7 +357,8 @@ pub fn inspect(
 ) -> Result<Incoming> {
     progress(step(Phase::Extract, 0, 1));
     let scratch = scratch(IMPORTING)?;
-    let mut archive = ZipArchive::new(BufReader::new(File::open(bundle)?))?;
+    let mut archive = ZipArchive::new(BufReader::new(File::open(bundle)?))
+        .context("This file may be corrupt or not a Muse export")?;
     let database = scratch.path().join(DATABASE);
     if !unpack(&mut archive, DATABASE, &database)? {
         bail!("Bundle is missing library.db — file may be corrupt or not a Muse export.");

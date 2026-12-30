@@ -97,8 +97,16 @@ pub fn setup(cx: &mut App) {
     in_front::<Minimize>(cx, |_, window, _| window.minimize_window());
     in_front::<Zoom>(cx, |_, window, _| window.zoom_window());
     // The dialogs these open aren't here yet.
-    in_front::<ExportLibrary>(cx, |_, _, _| {});
-    in_front::<ImportLibrary>(cx, |_, _, _| {});
+    in_front::<ExportLibrary>(cx, |shell, _, cx| {
+        shell
+            .bundles
+            .update(cx, |bundles, cx| bundles.choose_export(cx))
+    });
+    in_front::<ImportLibrary>(cx, |shell, _, cx| {
+        shell
+            .bundles
+            .update(cx, |bundles, cx| bundles.choose_import(cx))
+    });
     in_front::<InstallExtension>(cx, |_, _, _| {});
     in_front::<UpdateModel>(cx, |_, _, _| {});
     in_front::<CheckForUpdates>(cx, |_, _, _| {});
