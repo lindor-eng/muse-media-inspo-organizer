@@ -32,6 +32,7 @@ const SEQUENTIAL: c_int = 1;
 const FAIL_ON_WARNING: c_int = 3;
 const LANCZOS3: c_int = 5;
 const PNG_FILTER_NONE: c_int = 8;
+const BLEND_OVER: c_int = 2;
 const END: *const c_char = null();
 
 type Unary = unsafe extern "C" fn(*mut VipsImage, *mut *mut VipsImage, ...) -> c_int;
@@ -94,6 +95,11 @@ api! {
     vips_area_unref: unsafe extern "C" fn(*mut c_void),
     vips_webpsave: unsafe extern "C" fn(*mut VipsImage, *const c_char, ...) -> c_int,
     vips_call: unsafe extern "C" fn(*const c_char, ...) -> c_int,
+    vips_black: unsafe extern "C" fn(*mut *mut VipsImage, c_int, c_int, ...) -> c_int,
+    vips_copy: Unary,
+    vips_bandjoin_const1: unsafe extern "C" fn(*mut VipsImage, *mut *mut VipsImage, c_double, ...) -> c_int,
+    vips_array_int_new: unsafe extern "C" fn(*const c_int, c_int) -> *mut c_void,
+    vips_composite: unsafe extern "C" fn(*mut *mut VipsImage, *mut *mut VipsImage, c_int, *mut c_int, ...) -> c_int,
     g_object_unref: unsafe extern "C" fn(*mut c_void),
     g_free: unsafe extern "C" fn(*mut c_void),
 }
@@ -467,6 +473,66 @@ impl<'a> Image<'a> {
     }
     pub fn crop(&self, left: i32, top: i32, width: i32, height: i32) -> Result<Self> {
         self.derive(|v, i, o| unsafe { (v.vips_extract_area)(i, o, left, top, width, height, END) })
+    }
+    fn with_alpha(&self) -> Result<Self> {
+        if self.has_alpha() {
+            return self.derive(|v, i, o| unsafe { (v.vips_copy)(i, o, END) });
+        }
+        let opaque = if self.is_16_bit() { 65535.0 } else { 255.0 };
+        self.derive(|v, i, o| unsafe { (v.vips_bandjoin_const1)(i, o, opaque, END) })
+    }
+    /// Lays pictures on black, each with its left and top.
+    pub fn on_black(width: i32, height: i32, tiles: &[(Self, i32, i32)]) -> Result<Self> {
+        let api = api()?;
+        let mut black = null_mut();
+        // SAFETY: as `derive`; the arrays are copied, and `layers` outlives the call.
+        unsafe {
+            if (api.vips_black)(
+                &mut black,
+                width,
+                height,
+                c"bands".as_ptr(),
+                3 as c_int,
+                END,
+            ) != 0
+            {
+                return Err(last_error(api));
+            }
+            let black = Self::new(black, api)?
+                .derive(|v, i, o| (v.vips_copy)(i, o, c"interpretation".as_ptr(), SRGB, END))?;
+            let mut layers = vec![black.with_alpha()?];
+            for (tile, ..) in tiles {
+                layers.push(tile.with_alpha()?);
+            }
+            let mut pointers: Vec<_> = layers.iter().map(|l| l.0).collect();
+            let count = tiles.len() as c_int;
+            let mut modes = vec![BLEND_OVER; tiles.len()];
+            let lefts: Vec<c_int> = tiles.iter().map(|t| t.1).collect();
+            let tops: Vec<c_int> = tiles.iter().map(|t| t.2).collect();
+            let x = (api.vips_array_int_new)(lefts.as_ptr(), count);
+            let y = (api.vips_array_int_new)(tops.as_ptr(), count);
+            let mut out = null_mut();
+            let failed = (api.vips_composite)(
+                pointers.as_mut_ptr(),
+                &mut out,
+                count + 1,
+                modes.as_mut_ptr(),
+                c"compositing_space".as_ptr(),
+                SRGB,
+                c"x".as_ptr(),
+                x,
+                c"y".as_ptr(),
+                y,
+                END,
+            );
+            (api.vips_area_unref)(x);
+            (api.vips_area_unref)(y);
+            if failed != 0 {
+                Err(last_error(api))
+            } else {
+                Self::new(out, api)
+            }
+        }
     }
     pub fn first_band(&self) -> Result<Self> {
         self.derive(|v, i, o| unsafe { (v.vips_extract_band)(i, o, 0, END) })

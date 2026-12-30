@@ -87,6 +87,21 @@ pub fn pixels(source: Source, steps: Steps) -> Result<Pixels> {
     })
 }
 
+/// Pictures all `width` by `height`, in rows of `columns` on black, as a PNG.
+pub fn tile(pngs: &[Vec<u8>], width: i32, height: i32, columns: usize) -> Result<Vec<u8>> {
+    let mut tiles = Vec::with_capacity(pngs.len());
+    for (n, png) in pngs.iter().enumerate() {
+        let (tile, _) = Image::open(Source::Bytes(png))?;
+        tiles.push((
+            tile,
+            (n % columns) as i32 * width,
+            (n / columns) as i32 * height,
+        ));
+    }
+    let rows = pngs.len().div_ceil(columns) as i32;
+    Image::on_black(columns as i32 * width, rows * height, &tiles)?.png()
+}
+
 /// How many times smaller each side has to become.
 fn shrink(width: i32, height: i32, to: Resize) -> (f64, f64) {
     let (width, height) = (f64::from(width), f64::from(height));

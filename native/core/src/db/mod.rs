@@ -12,7 +12,7 @@ use std::sync::Once;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use rusqlite::{Connection, backup::Backup, ffi};
+use rusqlite::{Connection, Transaction, TransactionBehavior, backup::Backup, ffi};
 
 use crate::sync::schema::{set_setting, setting};
 
@@ -45,7 +45,8 @@ pub fn open(dir: &Path) -> Result<Connection> {
     Ok(db)
 }
 
-/// Another connection to a library [`open`] has already readied.
+/// Another connection to a library [`open`] has already readied. Each thread has its own, so the
+/// window never waits for work going on behind it.
 pub fn connect(file: &Path) -> Result<Connection> {
     static VECTORS: Once = Once::new();
     VECTORS.call_once(|| {
@@ -84,6 +85,12 @@ fn back_up(db: &Connection, to: &Path) -> Result<()> {
     copy.close().map_err(|(_, e)| e)?;
     std::fs::rename(&partial, to)?;
     Ok(())
+}
+
+/// A transaction to write in. It waits its turn from the start: one that starts by reading and then
+/// writes fails outright if another connection wrote in between.
+pub(crate) fn write(db: &Connection) -> rusqlite::Result<Transaction<'_>> {
+    Transaction::new_unchecked(db, TransactionBehavior::Immediate)
 }
 
 pub(crate) fn new_id() -> String {

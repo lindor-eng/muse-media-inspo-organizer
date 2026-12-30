@@ -5,14 +5,19 @@
 //   library.cjs fill                      a new library with a bit of everything in it
 //   library.cjs make <schema.cjs>         a small library with an earlier version's tables
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import * as sqliteVec from 'sqlite-vec';
 import { initDatabase } from '../../../src/main/database/connection';
 import { loadSimilarityPrefs, saveSimilarityPrefs } from '../../../src/main/database/similarity-prefs';
 import { extractAndStoreColors } from '../../../src/main/color-extractor';
+import { importFiles, importFromBuffer, importFromUrl } from '../../../src/main/importer';
 import { registerIpcHandlers } from '../../../src/main/ipc-handlers';
 import { getPreferences, setPreferences } from '../../../src/main/preferences';
+import { buildContactSheet, probeDurationMs } from '../../../src/main/video';
+import { describeImportStatus } from '../../../src/shared/import-status';
+import { formatDuration } from '../../../src/shared/media-type';
 import { claimDeviceIdentity, markImageChanged } from '../../../src/main/sync/schema';
 
 type Handler = (event: unknown, ...args: never[]) => unknown;
@@ -38,14 +43,30 @@ function handlers(db: Database.Database): Map<string, Handler> {
       GROUP BY i.id`).all() as { id: string }[]).map((r) => r.id));
   add('test:claimDevice', (machine: string) => claimDeviceIdentity(db, machine));
   add('test:markChanged', (id: string) => markImageChanged(db, id));
+  // What the window would show for each stage of an import, with the results.
+  add('import', async (paths: string[], folder: string | null) => {
+    const stages: string[] = [];
+    const say = (status: Parameters<typeof describeImportStatus>[0]) => stages.push(describeImportStatus(status));
+    const { results, bundles, emptySources, ...totals } = await importFiles(db, paths, folder, say as never);
+    say({ phase: 'done', ...totals, emptySources: emptySources.length });
+    return { results, bundles, emptySources: emptySources.length, ...totals, stages };
+  });
+  add('import:address', (url: string, folder: string | null) => importFromUrl(db, url, folder));
+  add('import:bytes', (base64: string, filename: string, folder: string | null) => importFromBuffer(db, Buffer.from(base64, 'base64'), filename, folder));
+  add('status', (status) => describeImportStatus(status));
+  add('duration', (ms: number | null) => formatDuration(ms));
+  add('video:length', (file: string) => probeDurationMs(file));
+  add('video:sheet', async (file: string, ms: number | null) => {
+    const { png, timestampsSeconds } = await buildContactSheet(file, ms);
+    return { png: crypto.createHash('sha256').update(png).digest('hex'), bytes: png.length, times: timestampsSeconds };
+  });
   return all;
 }
 
 function fill(value: unknown, results: unknown[]): unknown {
   if (typeof value === 'string' && value.startsWith('$')) {
-    const [n, key] = value.slice(1).split('.');
-    const result = results[Number(n)] as Record<string, unknown>;
-    return key ? result[key] : result;
+    const [n, ...keys] = value.slice(1).split('.');
+    return keys.reduce((from, key) => (from as Record<string, unknown>)[key], results[Number(n)]);
   }
   if (Array.isArray(value)) return value.map((v) => fill(v, results));
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, fill(v, results)]));
@@ -64,7 +85,10 @@ function dump(db: Database.Database): unknown {
   }
   const columns = (db.prepare('PRAGMA table_info(images)').all() as { name: string }[]).map((c) => c.name);
   const check = db.pragma('integrity_check', { simple: true });
-  return { schema: schema.map((s) => ({ ...s, sql: s.sql?.replace(/\s+/g, ' ') })), columns, check, rows };
+  const library = path.join(process.env.MUSE_USER_DATA_DIR!, 'library');
+  const files = Object.fromEntries(['originals', 'thumbnails'].map((dir) => [dir, fs.readdirSync(path.join(library, dir)).sort()
+    .map((name) => [name, crypto.createHash('sha256').update(fs.readFileSync(path.join(library, dir, name))).digest('hex')])]));
+  return { files, schema: schema.map((s) => ({ ...s, sql: s.sql?.replace(/\s+/g, ' ') })), columns, check, rows };
 }
 
 /** The same each time. Many pictures share an import time, as a big drop's do. */
@@ -139,7 +163,10 @@ async function main(): Promise<void> {
       try {
         const handler = all.get(name as string);
         if (!handler) throw new Error('1.6.0 has no such thing');
-        result = (await handler(null, ...(args as never[]))) ?? null;
+        // Some of 1.6.0's promises never settle; without the timer Node would just quit.
+      const never = new Promise((_, no) => setTimeout(() => no(new Error('never finished')), 8000).unref());
+      const alive = setInterval(() => {}, 1000);
+      result = (await Promise.race([handler(null, ...(args as never[])), never]).finally(() => clearInterval(alive))) ?? null;
       } catch (err) {
         result = { threw: `${name}: ${(err as Error).message}` };
       }

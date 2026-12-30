@@ -2,160 +2,11 @@
 // compares every answer and everything left in the database.
 //   node parity/library.mjs [<user data folder>]
 // It makes its own library; a folder given is tried too, and only ever copied, never opened.
-import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { createRequire } from 'node:module';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { both, bundle, compare, copy, differences, dump, electron, git, old, oldRun, problems, repo, report, run, rustRun, work } from './common.mjs';
 
-const native = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const repo = path.dirname(native);
-const require = createRequire(path.join(repo, 'package.json'));
-const work = fs.mkdtempSync(path.join(os.tmpdir(), 'muse-parity-'));
-const old = path.join(work, 'library.cjs');
-const rust = path.join(native, 'target/release/examples/library');
 const given = process.argv[2] && path.resolve(process.argv[2]);
-const started = Date.now();
-let failures = 0;
-
-const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf-8' });
-
-async function bundle(input, file) {
-  const { build } = await import(pathToFileURL(require.resolve('rolldown')));
-  await build({
-    input, platform: 'node', logLevel: 'warn',
-    external: ['better-sqlite3', 'sqlite-vec', 'sharp', /^node-vibrant/, 'bonjour-service'],
-    resolve: { alias: { electron: path.join(native, 'parity/old/electron.ts') } },
-    output: { file, format: 'cjs' },
-  });
-}
-
-let spare = 6;
-const waiting = [];
-/** At most six programs at a time. */
-async function run(...what) {
-  if (spare > 0) spare--;
-  else await new Promise((go) => waiting.push(go));
-  try {
-    return await start(...what);
-  } finally {
-    const next = waiting.shift();
-    if (next) next();
-    else spare++;
-  }
-}
-
-function start(command, args, dir, input = '', env = {}) {
-  return new Promise((done, fail) => {
-    const child = spawn(command, args, {
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', NODE_PATH: path.join(repo, 'node_modules'), MUSE_USER_DATA_DIR: dir, MUSE_REPO: repo, ...env },
-    });
-    let out = '', err = '';
-    child.stdout.on('data', (d) => { out += d; });
-    child.stderr.on('data', (d) => { err += d; });
-    child.on('close', (code) => (code ? fail(new Error(`${path.basename(command)} ${args.join(' ')}: ${err || code}`)) : done(out)));
-    child.stdin.end(input);
-  });
-}
-const electron = path.join(repo, 'node_modules/.bin/electron');
-let answers = 0;
-async function ask(what, dir, input) {
-  const file = path.join(work, `answer-${++answers}.json`);
-  await run(electron, [old, what], dir, input, { MUSE_OUT: file });
-  return JSON.parse(fs.readFileSync(file, 'utf-8'));
-}
-const oldRun = (dir, ops) => ask('run', dir, JSON.stringify(ops));
-const rustRun = async (dir, ops) => JSON.parse(await run(rust, [dir], dir, JSON.stringify(ops)));
-const dump = (dir) => ask('dump', dir);
-
-/** Copies only the library and preferences, sharing the files' blocks. */
-function copy(from, name) {
-  const dir = path.join(work, name);
-  fs.mkdirSync(dir, { recursive: true });
-  if (from) for (const part of ['library', 'preferences.json']) {
-    if (fs.existsSync(path.join(from, part))) execFileSync('cp', ['-cR', path.join(from, part), dir]);
-  }
-  return dir;
-}
-
-/** Boards with the same `sort_order` come in order of id, which is random for new ones. */
-function byName(list, known) {
-  const boards = list.length && list.every((x) => x?.name && 'sort_order' in x);
-  const made = boards && list.some((x) => x.id.length === 36 && !known.has(x.id));
-  return made ? [...list].sort((a, b) => a.sort_order - b.sort_order || (a.name < b.name ? -1 : 1)) : list;
-}
-
-/** New ids are random and new times are now, so number the first and blank the second. */
-function tidy(value, known) {
-  const names = new Map();
-  const walk = (v, key) => {
-    if (typeof v === 'string') {
-      if (/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(v) && Date.parse(`${v.replace(' ', 'T')}Z`) >= started - 2000) return 'now';
-      return v.replace(/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}|\b[0-9a-f]{32}\b/g, (id) => {
-        if (known.has(id)) return id;
-        if (!names.has(id)) names.set(id, `new#${names.size + 1}`);
-        return names.get(id);
-      });
-    }
-    if (typeof v === 'boolean') return Number(v);
-    if (key === 'version' && v >= started - 2000) return 'now';
-    if (v?.type === 'Buffer') return Buffer.from(v.data).toString('hex');
-    if (key === 'phash' && Array.isArray(v)) return Buffer.from(v).toString('hex');
-    if (Array.isArray(v)) return byName(v, known).map((x) => walk(x));
-    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x, k)]));
-    return v;
-  };
-  return walk(value);
-}
-
-const near = (a, b) => typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) < 1e-9;
-
-function differences(a, b, at = '', found = []) {
-  if (found.length > 5 || a === b || near(a, b)) return found;
-  if (a && b && typeof a === 'object' && typeof b === 'object' && Array.isArray(a) === Array.isArray(b)) {
-    for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) differences(a[k] ?? null, b[k] ?? null, `${at}.${k}`, found);
-  } else found.push(`${at}: 1.6.0 ${JSON.stringify(a)?.slice(0, 160)}, Rust ${JSON.stringify(b)?.slice(0, 160)}`);
-  return found;
-}
-
-function report(what, a, b, known, note = '') {
-  const found = differences(tidy(a, known), tidy(b, known));
-  if (found.length) failures++;
-  console.log(`${found.length ? '✗' : '✓'} ${what}${note}`);
-  for (const f of found) console.log(`    ${f}`);
-}
-
-const withoutOurs = (d) => ({ ...d, rows: { ...d.rows, settings: d.rows.settings.filter((s) => s.key !== 'native_opened') } });
-const idsIn = (d) => new Set(JSON.stringify(d).match(/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}|\b[0-9a-f]{32}\b/g));
-
-/** Both do `ops` to copies of `from`; answers, databases and preferences must match. */
-async function both(what, from, ops) {
-  const name = what.replace(/\W+/g, '-');
-  const [a, b] = [copy(from, `${name}-old`), copy(from, `${name}-rust`)];
-  const before = from ? await dump(copy(from, `${name}-before`)) : {};
-  const known = from ? idsIn(before) : new Set();
-  const [x, y] = await Promise.all([oldRun(a, ops), rustRun(b, ops)]);
-  const threw = (v) => v.map((r) => (r?.threw ? 'threw' : r));
-  if (process.env.VERBOSE) x.forEach((r, i) => { if (r?.threw || y[i]?.threw) console.log(`    1.6.0: ${r?.threw}\n    Rust:  ${y[i]?.threw}`); });
-  const missing = [...x, ...y].filter((r) => /no such thing|doesn't do this/.test(r?.threw));
-  if (missing.length) { failures++; console.log(`✗ ${what}: ${missing[0].threw}`); }
-  if (ops.length) {
-    const found = ops.flatMap((op, i) => differences(tidy(threw(x)[i], known), tidy(threw(y)[i], known)).map((f) => `${JSON.stringify(op).slice(0, 90)}${f}`));
-    // Ids are numbered per answer here; that they line up between answers is checked together below.
-    const together = found.length ? [] : differences(tidy(threw(x), known), tidy(threw(y), known));
-    if (found.length + together.length) failures++;
-    console.log(`${found.length + together.length ? '✗' : '✓'} ${what}: ${ops.length} answers, ${x.filter((r) => r?.threw).length} of them refusals`);
-    for (const f of [...found, ...together].slice(0, 8)) console.log(`    ${f}`);
-  }
-  // 1.6.0's own reading of both, which also shows it opens what the Rust one wrote.
-  const [da, db] = await Promise.all([dump(a), dump(b)]);
-  const rows = Object.values(da.rows).reduce((n, r) => n + r.length, 0);
-  report(`${what}: database`, da, withoutOurs(db), known, `, ${rows} rows, ${da.schema.length} tables, indexes and triggers`);
-  const prefs = (dir) => { try { return fs.readFileSync(path.join(dir, 'preferences.json'), 'utf-8'); } catch { return null; } };
-  if (prefs(a) !== prefs(b)) { failures++; console.log(`✗ ${what}: preferences.json\n${prefs(a)}\n${prefs(b)}`); }
-  return { a, b };
-}
 
 const everything = [
   ['folders:getAll'], ['tags:getAll'], ['images:getCounts'], ['images:query', {}, 0, 0], ['images:query', {}], ['images:query', {}, 7, 5], ['images:query', {}, -1, 3],
@@ -257,15 +108,12 @@ async function oddSettings() {
     return [value, differences(a, b)];
   }));
   const wrong = read.filter(([, d]) => d.length);
-  if (wrong.length) failures++;
+  if (wrong.length) problems.count++;
   console.log(`${wrong.length ? '✗' : '✓'} ${cases.length} odd saved settings are read the same way`);
   for (const [value, d] of wrong) console.log(`    ${value}${d.join('; ')}`);
 }
 
-try {
-  execFileSync('cargo', ['build', '--release', '-q', '-p', 'muse-core', '--example', 'library'], { cwd: native, stdio: 'inherit' });
-  await bundle(path.join(native, 'parity/old/library.ts'), old);
-
+await compare(async () => {
   const jobs = [both('a new library', null, everything), oddSettings()];
   const past = git('log', '--format=%h', '--', 'src/main/database/schema.ts').trim().split('\n').slice(1);
   for (const commit of past) jobs.push((async () => {
@@ -287,12 +135,4 @@ try {
     const [x, y] = await Promise.all([rustRun(written.a, everything), oldRun(written.b, everything)]);
     report('  then taking turns on one library', y, x, new Set());
   }
-  console.log(failures ? `${failures} checks failed` : 'everything matches');
-  process.exitCode = failures ? 1 : 0;
-} catch (err) {
-  console.error(err);
-  process.exitCode = 1;
-} finally {
-  if (process.env.KEEP) console.log(work);
-  else fs.rmSync(work, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
-}
+});

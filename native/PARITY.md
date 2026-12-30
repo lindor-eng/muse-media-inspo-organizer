@@ -44,20 +44,20 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 
 ## 3. Import (`main/importer.ts`, `import-scan.ts`, `image-formats.ts`, `video.ts`)
 
-- [ ] **IMP-01** Stills: jpg, jpeg, png, gif, webp, svg, tiff, tif, bmp. Video: mp4, mov, m4v. Same MIME table. T
-- [ ] **IMP-02** Files are stored under their SHA-256, hashed and copied without loading them whole. Same names and rows as 1.6.0. C
-- [ ] **IMP-03** A duplicate is skipped; one in the Trash is restored, and moved to the board it was dropped on. T
-- [ ] **IMP-04** Thumbnails: 400 px WebP, same crop, quality and rotation. An image that can't be thumbnailed (SVG) still imports. C
-- [ ] **IMP-05** Folders and zips are walked and mirrored as boards, reusing boards with the same name whatever the case; empty new boards are removed. T C
-- [ ] **IMP-06** Zips: nested zips, a single wrapping folder skipped, dotfiles and `__MACOSX` skipped, links skipped, 24 levels at most, no entry can escape the temporary folder. T
-- [ ] **IMP-07** A dropped `.muse` goes to the library-import dialog, not the image importer (`onLibraryImportDropped`). T
-- [ ] **IMP-08** `importUrl`: http(s) and data: addresses; type from the response, then the name; same error texts. Known gap kept: an AVIF address gives "Unrecognized image type". T
-- [ ] **IMP-09** `importBuffer`: pasted image bytes and captures. T
-- [ ] **IMP-10** Video posters: middle frame, first frame if that fails; rotated size; duration read from ffmpeg; 60 s limit; readable ffmpeg errors. C
-- [ ] **IMP-11** A video that can't be decoded isn't imported and leaves no files behind. T
-- [ ] **IMP-12** ffmpeg's executable permission is repaired once per session. T
-- [ ] **IMP-13** `onImportProgress`: scan, import and done stages with the counts and wording of `shared/import-status.ts`. T
-- [ ] **IMP-14** File dates are kept; width, height, size and type recorded as before. C
+- [~] **IMP-01** Stills: jpg, jpeg, png, gif, webp, svg, tiff, tif, bmp. Video: mp4, mov, m4v. Same MIME table. T
+- [~] **IMP-02** Files are stored under their SHA-256, hashed and copied without loading them whole. Same names and rows as 1.6.0. C
+- [~] **IMP-03** A duplicate is skipped; one in the Trash is restored, and moved to the board it was dropped on. T
+- [~] **IMP-04** Thumbnails: 400 px WebP, same crop, quality and rotation. An image that can't be thumbnailed (SVG) still imports. C
+- [~] **IMP-05** Folders and zips are walked and mirrored as boards, reusing boards with the same name whatever the case; empty new boards are removed. T C
+- [~] **IMP-06** Zips: nested zips, a single wrapping folder skipped, dotfiles and `__MACOSX` skipped, links skipped, 24 levels at most, no entry can escape the temporary folder. T
+- [~] **IMP-07** A dropped `.muse` goes to the library-import dialog, not the image importer (`onLibraryImportDropped`). T
+- [~] **IMP-08** `importUrl`: http(s) and data: addresses; type from the response, then the name; same error texts. Known gap kept: an AVIF address gives "Unrecognized image type". T
+- [~] **IMP-09** `importBuffer`: pasted image bytes and captures. T
+- [~] **IMP-10** Video posters: middle frame, first frame if that fails; rotated size; duration read from ffmpeg; 60 s limit; readable ffmpeg errors. C
+- [~] **IMP-11** A video that can't be decoded isn't imported and leaves no files behind. T
+- [~] **IMP-12** ffmpeg's executable permission is repaired once per session. T
+- [~] **IMP-13** `onImportProgress`: scan, import and done stages with the counts and wording of `shared/import-status.ts`. T
+- [~] **IMP-14** File dates are kept; width, height, size and type recorded as before. C
 
 ## 4. Colours and hashes (`main/color-extractor.ts`, `ai/phash.ts`)
 
@@ -211,6 +211,12 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - [ ] **PKG-03** Local-network permission text and Bonjour service are declared. T
 - [ ] **PKG-04** 1.6.0's own updater offers it, installs it and opens it with the library, settings and pairing intact. H
 - [ ] **PKG-05** Launch time, memory, scrolling and size measured against 1.6.0. H
+
+## Better than 1.6.0 on purpose
+
+- Names in zips macOS makes. They're UTF-8 without saying so, and 1.6.0 reads them as DOS text: a folder
+  called "Café" becomes a board called "Caf├⌐". `parity/import.mjs` checks the Rust app gets them right.
+- A library is copied to `library-before-2.0.db` before 2.0 first opens it.
 
 ## In 1.6.0 but not reachable by anyone using it
 

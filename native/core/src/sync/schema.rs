@@ -231,7 +231,7 @@ pub fn install(db: &Connection) -> rusqlite::Result<()> {
         if setting(db, key)?.as_deref() == Some(value) {
             return Ok(());
         }
-        let work = db.unchecked_transaction()?;
+        let work = crate::db::write(db)?;
         work.execute_batch(sql)?;
         set_setting(&work, key, value)?;
         work.commit()

@@ -3,15 +3,16 @@
 //!
 //! Usage: library <user data folder> < operations.json
 //! Operations are `[name, argument...]`, named and shaped as 1.6.0's window asked for them. A string
-//! `"$n"` or `"$n.key"` is what operation n gave back.
+//! `"$n"` or `"$n.key.key"` is what operation n gave back.
 
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use muse_core::db::{self, folders, images, similarity, tags};
+use muse_core::import::{Imported, Importer, Outcome, Progress, Totals};
 use muse_core::preferences::{PreferencesFile, UpdateCheck};
-use muse_core::{palette, sync};
+use muse_core::{media, palette, sync, video};
 use rusqlite::Connection;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -23,13 +24,14 @@ fn main() -> Result<()> {
     std::io::stdin().read_to_string(&mut input)?;
     let operations: Vec<Vec<Value>> = serde_json::from_str(&input)?;
 
-    let db = db::open(&db::library_dir(user_data))?;
+    let library = db::library_dir(user_data);
+    let db = db::open(&library)?;
     let mut prefs = PreferencesFile::open(user_data);
     let mut results: Vec<Value> = Vec::new();
     for operation in operations {
         let filled: Vec<Value> = operation.iter().map(|v| fill(v, &results)).collect();
         let name = filled[0].as_str().context("an operation has no name")?;
-        let result = run(&db, &mut prefs, name, &filled[1..]);
+        let result = run(&db, &library, &mut prefs, name, &filled[1..]);
         results.push(result.unwrap_or_else(|e| json!({ "threw": format!("{name}: {e}") })));
     }
     println!("{}", serde_json::to_string(&results)?);
@@ -39,13 +41,16 @@ fn main() -> Result<()> {
 fn fill(value: &Value, results: &[Value]) -> Value {
     match value {
         Value::String(s) if s.starts_with('$') => {
-            let (n, key) = s[1..].split_once('.').unwrap_or((&s[1..], ""));
+            let (n, path) = s[1..].split_once('.').unwrap_or((&s[1..], ""));
             let result = &results[n.parse::<usize>().expect("an operation's number")];
-            if key.is_empty() {
-                result.clone()
-            } else {
-                result[key].clone()
-            }
+            let pointer = path
+                .split('.')
+                .filter(|k| !k.is_empty())
+                .map(|k| format!("/{k}"));
+            result
+                .pointer(&pointer.collect::<String>())
+                .cloned()
+                .unwrap_or_default()
         }
         Value::Array(items) => items.iter().map(|v| fill(v, results)).collect(),
         Value::Object(fields) => fields
@@ -69,6 +74,31 @@ fn clearable(from: &Value, key: &str) -> Option<Option<String>> {
     from.get(key).map(|v| text(Some(v)))
 }
 
+/// As 1.6.0 reported it.
+fn imported(result: &Imported) -> Value {
+    let mut out = json!({
+        "id": result.id,
+        "filename": result.filename,
+        "thumbnail_path": result.thumbnail.clone().unwrap_or_default(),
+        "success": result.succeeded(),
+    });
+    match &result.outcome {
+        Outcome::Added => {}
+        Outcome::Restored => out["restored"] = true.into(),
+        Outcome::Duplicate => out["duplicate"] = true.into(),
+        Outcome::Failed(why) => out["error"] = why.clone().into(),
+    }
+    out
+}
+
+fn sha256(bytes: &[u8]) -> String {
+    use sha2::Digest;
+    sha2::Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
 fn colors(db: &Connection, image: &str) -> Result<Value> {
     let rows: Vec<_> = images::colors(db, image)?
         .iter()
@@ -77,7 +107,13 @@ fn colors(db: &Connection, image: &str) -> Result<Value> {
     give(rows)
 }
 
-fn run(db: &Connection, prefs: &mut PreferencesFile, name: &str, args: &[Value]) -> Result<Value> {
+fn run(
+    db: &Connection,
+    library: &Path,
+    prefs: &mut PreferencesFile,
+    name: &str,
+    args: &[Value],
+) -> Result<Value> {
     let none = Value::Null;
     let first = args.first().unwrap_or(&none);
     let second = args.get(1).unwrap_or(&none);
@@ -184,6 +220,62 @@ fn run(db: &Connection, prefs: &mut PreferencesFile, name: &str, args: &[Value])
                 }
             });
             give(changed)
+        }
+
+        "import" => {
+            let paths: Vec<PathBuf> = serde_json::from_value(first.clone())?;
+            let mut stages = Vec::new();
+            let mut say = |p: Progress| stages.push(p.to_string());
+            let summary = Importer { db, library }.files(&paths, second.as_str(), &mut say)?;
+            let totals = summary.totals;
+            say(Progress::Done(totals));
+            Ok(json!({
+                "results": summary.results.iter().map(imported).collect::<Vec<_>>(),
+                "bundles": summary.bundles,
+                "emptySources": totals.empty,
+                "imported": totals.imported,
+                "duplicates": totals.duplicates,
+                "failed": totals.failed,
+                "foldersCreated": totals.boards,
+                "stages": stages,
+            }))
+        }
+        "import:address" => Ok(imported(
+            &Importer { db, library }.address(id, second.as_str()),
+        )),
+        "import:bytes" => {
+            let bytes = muse_core::import::base64(id);
+            let board = args.get(2).and_then(Value::as_str);
+            let result = Importer { db, library }.bytes(
+                &bytes,
+                second.as_str().unwrap_or_default(),
+                board,
+            )?;
+            Ok(imported(&result))
+        }
+        "status" => {
+            let n = |key: &str| first[key].as_u64().unwrap_or(0) as usize;
+            let progress = match first["phase"].as_str() {
+                Some("scan") => Progress::Scanning,
+                Some("import") => Progress::Importing {
+                    done: n("current"),
+                    total: n("total"),
+                },
+                _ => Progress::Done(Totals {
+                    imported: n("imported"),
+                    duplicates: n("duplicates"),
+                    failed: n("failed"),
+                    boards: n("foldersCreated"),
+                    empty: n("emptySources"),
+                }),
+            };
+            give(progress.to_string())
+        }
+        "duration" => give(media::duration_text(first.as_i64())),
+        "video:length" => give(video::duration(Path::new(id))),
+        "video:sheet" => {
+            let sheet = video::contact_sheet(Path::new(id), second.as_i64())?;
+            Ok(json!({ "png": sha256(&sheet.png), "bytes": sheet.png.len(), "times": sheet.times }))
         }
 
         // Not things 1.6.0's window could ask for, but what its importer and startup do.

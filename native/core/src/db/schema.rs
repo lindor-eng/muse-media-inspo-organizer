@@ -56,7 +56,7 @@ fn drop_vectors_of_another_length(db: &Connection) -> rusqlite::Result<()> {
         return Ok(());
     }
     let fits = || -> rusqlite::Result<()> {
-        let probe = db.unchecked_transaction()?;
+        let probe = crate::db::write(db)?;
         let id = format!("__dim_probe__{}", crate::db::new_id());
         probe.execute(
             "INSERT INTO image_embeddings (image_id, embedding) VALUES (?, ?)",

@@ -324,7 +324,7 @@ pub fn colors(db: &Connection, image: &str) -> rusqlite::Result<Vec<PaletteColor
 }
 
 pub fn set_colors(db: &Connection, image: &str, colors: &[PaletteColor]) -> rusqlite::Result<()> {
-    let work = db.unchecked_transaction()?;
+    let work = crate::db::write(db)?;
     work.execute("DELETE FROM image_colors WHERE image_id = ?", [image])?;
     for (order, color) in colors.iter().enumerate() {
         work.prepare_cached(
