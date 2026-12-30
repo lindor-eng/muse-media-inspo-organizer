@@ -189,6 +189,8 @@ pub struct Range {
     pub min: f32,
     pub max: f32,
     pub step: f32,
+    /// How thick its line is. A browser's own is 8.
+    pub line: f32,
 }
 
 /// Chromium's slider with a blue accent. Its thumb is 16 across.
@@ -200,6 +202,20 @@ pub fn slider(
     cx: &mut App,
     changed: impl Fn(f32, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
+    slider_then(id, range, value, window, cx, changed, |_, _| {})
+}
+
+/// A slider that says when it's been let go of, or a key that moved it has.
+pub fn slider_then(
+    id: &'static str,
+    range: Range,
+    value: f32,
+    window: &mut Window,
+    cx: &mut App,
+    changed: impl Fn(f32, &mut Window, &mut App) + 'static,
+    let_go: impl Fn(&mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    let let_go = Rc::new(let_go);
     let state = window.use_keyed_state(id, cx, |_, cx| Sliding {
         bounds: Bounds::default(),
         held: false,
@@ -241,6 +257,10 @@ pub fn slider(
             cx.stop_propagation();
             changed((value + by).clamp(range.min, range.max), window, cx);
         })
+        .on_key_up({
+            let let_go = let_go.clone();
+            move |_, window, cx| let_go(window, cx)
+        })
         .on_mouse_down(MouseButton::Left, {
             let (state, to) = (state.clone(), to.clone());
             move |event, window, cx| {
@@ -264,7 +284,7 @@ pub fn slider(
             div()
                 .relative()
                 .w_full()
-                .h(r(4.))
+                .h(r(range.line))
                 .rounded_full()
                 .bg(srgb(track))
                 .child(
@@ -305,17 +325,79 @@ pub fn slider(
         .when(held, |slider| {
             slider.child(while_held(
                 move |at, window, cx| to(at.x, window, cx),
-                move |_, cx| {
+                move |window, cx| {
                     state.update(cx, |state, cx| {
                         state.held = false;
                         cx.notify();
-                    })
+                    });
+                    let_go(window, cx);
                 },
             ))
         })
 }
 
 // MARK: - Menus
+
+/// A browser's `<select>` in our colours. Its choices are a menu of the computer's own.
+pub fn select(
+    id: &'static str,
+    names: Vec<String>,
+    at: usize,
+    disabled: bool,
+    window: &mut Window,
+    cx: &mut App,
+    then: impl Fn(usize, &mut App) + 'static,
+) -> Stateful<Div> {
+    let place = window.use_keyed_state(id, cx, |_, _| Bounds::<Pixels>::default());
+    let bounds = *place.read(cx);
+    let then = Rc::new(then);
+    let shown = names.get(at).cloned().unwrap_or_default();
+    div()
+        .id(id)
+        .relative()
+        .flex_none()
+        .bg(c(GRAY_900))
+        .border(r(1.))
+        .border_color(c(GRAY_700))
+        .rounded(r(6.))
+        .pl(r(12.))
+        .pr(r(24.))
+        .py(r(6.))
+        .xs()
+        .text_color(c(GRAY_200))
+        .child(line(shown))
+        .child(
+            div()
+                .absolute()
+                .right(r(0.3))
+                .top(r(6.75))
+                .child(icon("chevron_down", 14.5).text_color(c(GRAY_200))),
+        )
+        .child(
+            canvas(
+                move |bounds, _, cx| place.update(cx, |place, _| *place = bounds),
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full(),
+        )
+        .when(!disabled, |select| {
+            select.on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                let then = then.clone();
+                crate::platform::choose(
+                    names.clone(),
+                    at,
+                    bounds,
+                    12.,
+                    window,
+                    cx,
+                    move |n, cx| then(n, cx),
+                );
+            })
+        })
+}
 
 /// A right-click menu at the pointer.
 pub fn menu(

@@ -498,6 +498,7 @@ impl Grid {
             min: crate::choices::THUMB_MIN,
             max: crate::choices::THUMB_MAX,
             step: 4.,
+            line: 4.,
         };
         let field = Frame {
             bg: GRAY_800,

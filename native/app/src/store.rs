@@ -57,7 +57,6 @@ impl View {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-#[expect(dead_code, reason = "Settings comes next")]
 pub enum Section {
     #[default]
     General,
@@ -191,11 +190,7 @@ impl Store {
             ai_toast: false,
         };
         store.refresh(cx);
-        store.work(
-            cx,
-            |muse| Ok(similarity::load(&muse.connect()?)?),
-            |this, prefs, _| this.likeness = prefs.unwrap_or_default(),
-        );
+        store.load_likeness(cx);
         store
     }
 
@@ -542,6 +537,25 @@ impl Store {
         self.last_section = section.unwrap_or(self.last_section);
         self.settings = Some(self.last_section);
         cx.notify();
+    }
+
+    pub fn close_settings(&mut self, cx: &mut Context<Self>) {
+        if self.settings.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// As the library has them now.
+    pub fn load_likeness(&mut self, cx: &mut Context<Self>) {
+        self.work(
+            cx,
+            |muse| Ok(similarity::load(&muse.connect()?)?),
+            |this, prefs, _| {
+                if let Ok(prefs) = prefs {
+                    this.likeness = prefs;
+                }
+            },
+        );
     }
 
     // MARK: - Searching

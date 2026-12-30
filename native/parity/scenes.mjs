@@ -20,6 +20,9 @@ const syncing = (peer) => ({
   enabled: true, name: 'Desk Mac', deviceId: 'me', paired: true, listening: true, error: null, nearby: [], outgoingPair: null, incomingPair: null,
   peers: [{ deviceId: 'a', name: 'Studio Mac', online: true, status: 'idle', progress: null, sending: false, lastSyncedAt: 1767225600000, error: null, ...peer }],
 });
+const peer = (id, what) => ({ ...syncing({}).peers[0], deviceId: id, name: `Mac ${id}`, ...what });
+/** In the list down the side of Settings. */
+const section = (n) => [310, 185 + 34 * n];
 /** 1.6.0's volume and full-screen buttons leave room for a ⋮ this doesn't have. */
 const beside = (x, y) => click(x, y).map((step) => ({ old: step, new: { ...step, x: x + 48 } }));
 /** Nothing there to be hovered. */
@@ -161,5 +164,38 @@ export const scenes = [
   { name: 'details', steps: [
     ...start, ...click(680, 150), wait(1000), ...click(1200, 105), wait(300), ...away, shot('titling'), text(' more'), key('enter'), wait(500), shot('titled'),
     ...click(1379, 137), wait(300), text(' and words'), ...away, shot('describing'), key('enter'), wait(500), ...away, shot('described'),
+  ] },
+  { name: 'settings', ai: true, steps: [
+    ...start, ...click(...settings), wait(500), ...away, shot('settings-general'), ...click(1071, 327), wait(300), ...away, shot('settings-checking'),
+    { world: { release: 500 } }, ...click(1023, 230), wait(700), shot('settings-checked'), ...click(882, 368), wait(300), ...click(...section(1)), wait(300), ...click(...section(0)), wait(400), ...away, shot('settings-check-failed'),
+    { do: 'move', x: 310, y: 253 }, wait(300), shot('settings-hovered'),
+    ...click(...section(2)), wait(700), ...away, shot('settings-library'), { do: 'choose', x: 983, y: 554, n: 2 }, wait(200), ...click(1071, 554), wait(400), ...away, shot('settings-emptying'), { do: 'choose', x: 983, y: 554, n: 0 }, wait(300), ...away, shot('settings-emptying-sooner'),
+    ...click(...section(4)), wait(800), ...away, shot('settings-extension'), { do: 'choose', x: 980, y: 440, n: 3 }, wait(300), ...click(1071, 372), wait(700), ...away, shot('settings-captures'),
+    ...click(...section(5)), wait(400), ...away, shot('settings-shortcuts'), ...click(1115, 139), wait(300), ...away, shot('settings-closed'),
+    key('cmd-,'), wait(300), ...away, shot('settings-again'), ...click(100, 500), wait(300), ...away, shot('settings-left'),
+  ] },
+  { name: 'settings-ai', ai: true, steps: [
+    ...start, { world: { models: ['qwen3-vl:8b-instruct', 'nomic-embed-text:latest'] } }, ...click(...settings), wait(300), ...click(...section(3)), wait(800), ...away, shot('settings-ai'),
+    ...click(1055, 668), wait(300), ...away, shot('settings-strict'), { do: 'down', x: 950, y: 733 }, { do: 'move', x: 1010, y: 740 }, wait(200), shot('settings-most'), { do: 'up', x: 1010, y: 740 }, wait(500), ...away, shot('settings-fewer'),
+    { do: 'scroll', x: 750, y: 500, by: 500 }, wait(300), shot('settings-ai-end'), { do: 'scroll', x: 750, y: 500, by: -500 }, wait(300), ...click(1070, 545), ...click(1018, 450), wait(300), ...away, shot('settings-sure'), ...click(1040, 450), wait(300), shot('settings-started'), wait(12000), key('escape'), wait(300), ...away, shot('settings-done'),
+  ] },
+  { name: 'settings-no-ai', steps: [...start, ...click(...settings), wait(300), ...click(...section(3)), wait(800), ...away, shot('settings-no-ai')] },
+  { name: 'settings-sync', steps: [
+    ...start, ...click(...settings), wait(300), ...click(...section(1)), wait(500), ...away, shot('settings-sync-off'),
+    tell('sync:state', { ...syncing({}), paired: false, peers: [] }), wait(400), shot('settings-looking'),
+    tell('sync:state', { ...syncing({}), paired: false, listening: false, peers: [], error: 'Couldn’t start: something else is using it.' }), wait(400), shot('settings-sync-failed'),
+    tell('sync:state', { ...syncing({}), nearby: [{ deviceId: 'n', name: 'Kitchen Mac' }], peers: [
+      peer('a', {}), peer('b', { status: 'syncing', progress: { done: 312, total: 2400 } }), peer('c', { status: 'syncing' }), peer('d', { sending: true }), peer('e', { status: 'error', error: 'Couldn’t reach it.' }),
+      peer('f', { online: false, lastSyncedAt: Date.now() - 4.7 * 60_000 }), peer('g', { online: false }), peer('h', { online: false, lastSyncedAt: null }),
+    ] }), wait(700), shot('settings-peers'), { do: 'scroll', x: 750, y: 500, by: 2000 }, wait(400), shot('settings-peers-end'),
+    ...click(1025, 710), wait(300), ...away, shot('settings-leaving'), ...click(930, 710), wait(300), ...away, shot('settings-staying'),
+    tell('sync:state', syncing({})), wait(400), ...click(980, 321), wait(300), text(' two'), shot('settings-naming'), key('escape'), wait(300), tell('sync:state', syncing({})), ...away, shot('settings-named'), key('escape'), wait(300), ...away, shot('settings-sync-closed'),
+  ] },
+  { name: 'pairing', steps: [
+    ...start, ...click(680, 150), wait(900), ...click(...settings), wait(300), ...away,
+    ...['connecting', 'confirm', 'waiting', 'done', 'failed'].flatMap((phase) => [tell('sync:state', { ...syncing({}), outgoingPair: { deviceId: 'n', name: 'Kitchen Mac', phase, code: '482913', error: null } }), wait(300), shot(`pair-${phase}`)]),
+    key('escape'), wait(600), shot('pair-escaped'),
+    ...['ask', 'waiting'].flatMap((phase) => [tell('sync:state', { ...syncing({}), incomingPair: { session: 's', name: 'Kitchen Mac', code: '111711', phase } }), wait(300), shot(`paired-${phase}`)]),
+    tell('sync:state', syncing({})), wait(300), shot('paired-over'),
   ] },
 ];

@@ -180,6 +180,11 @@ async function play(scene, library) {
   const [a, b] = await Promise.all([dump(dirA), dump(dirB)]);
   if (scene.keep) for (const [side, d] of [['old', a], ['new', b]]) fs.writeFileSync(path.join(out, `${scene.name}.${side}.json`), JSON.stringify(d, null, 1));
   report(`${scene.name}: library`, settled(a), settled(b), library.known);
+  const [c, d] = [dirA, dirB].map((dir) => {
+    const { lastUpdateCheck: check, ...prefs } = JSON.parse(fs.readFileSync(path.join(dir, 'preferences.json'), 'utf-8'));
+    return { ...prefs, check: check && { ...check, at: 0 } };
+  });
+  if (JSON.stringify(c) !== JSON.stringify(d)) { problems.count++; said(`✗ ${scene.name}: preferences ${JSON.stringify(c)} and ${JSON.stringify(d)}`); }
 }
 
 /** A few kinds of file the pictures given may not have. */

@@ -21,12 +21,14 @@ use objc2_app_kit::{
     NSDraggingDestination, NSDraggingInfo, NSDraggingItem, NSDraggingSession, NSDraggingSource,
     NSEvent, NSFont, NSImage, NSMenu, NSMenuItem, NSPasteboard, NSPasteboardTypeFileURL,
     NSPasteboardTypeHTML, NSPasteboardTypePNG, NSPasteboardTypeString, NSPasteboardTypeTIFF,
-    NSPasteboardTypeURL, NSPasteboardWriting, NSView, NSWindow, NSWindowStyleMask, NSWorkspace,
+    NSPasteboardTypeURL, NSPasteboardWriting, NSRequestUserAttentionType, NSView, NSWindow,
+    NSWindowStyleMask, NSWorkspace,
 };
 use objc2_core_media::kCMVideoCodecType_VP9;
 use objc2_foundation::{
-    NSArray, NSBundle, NSCalendar, NSData, NSDateComponents, NSDateFormatter, NSLocale, NSPoint,
-    NSRect, NSRunLoop, NSSize, NSString, NSURL, NSUserDefaults,
+    NSArray, NSBundle, NSCalendar, NSData, NSDate, NSDateComponents, NSDateFormatter, NSLocale,
+    NSPoint, NSRange, NSRect, NSRunLoop, NSSize, NSString, NSStringCompareOptions, NSURL,
+    NSUserDefaults,
 };
 use objc2_video_toolbox::VTRegisterSupplementalVideoDecoderIfAvailable;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -465,6 +467,55 @@ pub fn short_date(saved: &str) -> String {
     format.setLocale(Some(&language()));
     format.setLocalizedDateFormatFromTemplate(&NSString::from_str("yMd"));
     format.stringFromDate(&date).to_string()
+}
+
+/// `parts` of a time in milliseconds since 1970, put as that language has them.
+fn written(at: i64, parts: &str) -> String {
+    let format = NSDateFormatter::new();
+    format.setLocale(Some(&language()));
+    format.setLocalizedDateFormatFromTemplate(&NSString::from_str(parts));
+    // Chromium has an ordinary space before AM and PM.
+    let text = format.stringFromDate(&date(at)).to_string();
+    text.replace('\u{202f}', " ")
+}
+
+fn date(at: i64) -> Retained<NSDate> {
+    NSDate::dateWithTimeIntervalSince1970(at as f64 / 1000.)
+}
+
+pub fn day(at: i64) -> super::Day {
+    let calendar = NSCalendar::currentCalendar();
+    let days_ago = |days: f64| NSDate::dateWithTimeIntervalSinceNow(-days * 24. * 60. * 60.);
+    if calendar.isDate_inSameDayAsDate(&date(at), &days_ago(0.)) {
+        super::Day::Today
+    } else if calendar.isDate_inSameDayAsDate(&date(at), &days_ago(1.)) {
+        super::Day::Yesterday
+    } else {
+        super::Day::Other(written(at, "MMMd"))
+    }
+}
+
+/// "5:05 PM".
+pub fn time(at: i64) -> String {
+    written(at, "jmm")
+}
+
+/// How that language sorts them.
+pub fn in_order(a: &str, b: &str) -> std::cmp::Ordering {
+    let (a, b) = (NSString::from_str(a), NSString::from_str(b));
+    let whole = NSRange::new(0, a.length());
+    let how = NSStringCompareOptions::empty();
+    // SAFETY: the range is all of `a`, and a locale is what's wanted for a locale.
+    let order = unsafe { a.compare_options_range_locale(&b, how, whole, Some(&language())) };
+    order.into()
+}
+
+/// Bounces the Dock icon until someone comes to Muse, if they aren't already there.
+pub fn ask_for_attention() {
+    if let Some(mtm) = MainThreadMarker::new() {
+        NSApplication::sharedApplication(mtm)
+            .requestUserAttention(NSRequestUserAttentionType::CriticalRequest);
+    }
 }
 
 /// Before anything is drawn: letters as thin as 1.6.0's, which asked for them without the

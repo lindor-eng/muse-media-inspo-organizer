@@ -10,6 +10,11 @@ use serde_json::Value;
 
 pub const RELEASES: &str =
     "https://api.github.com/repos/lindor-eng/muse-media-inspo-organizer/releases/latest";
+
+/// Where `version`'s release notes are.
+pub fn notes_page(version: &str) -> String {
+    format!("https://github.com/lindor-eng/muse-media-inspo-organizer/releases/tag/v{version}")
+}
 const AGENT: &str = "Muse-Updater";
 /// What the installer for this computer is named after.
 const PROCESSOR: &str = if cfg!(target_arch = "aarch64") {
@@ -196,6 +201,12 @@ pub fn install(package: &Path) -> Result<()> {
         bail!("The installer failed.");
     }
     bail!("{why}")
+}
+
+/// Windows' installer comes with the Windows version.
+#[cfg(not(target_os = "macos"))]
+pub fn install(_: &Path) -> Result<()> {
+    bail!("Muse can't install updates here yet.")
 }
 
 #[cfg(test)]

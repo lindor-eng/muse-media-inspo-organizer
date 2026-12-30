@@ -39,8 +39,8 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - [x] **DB-06** `getImage`, `updateImage`, `trashImage`, `restoreImage`, `restoreAllTrashed`, `deleteImage`, `emptyTrash`, `getImageCounts`. Deleting removes the embedding too and leaves the files. C
 - [x] **DB-07** `getTags`, `createTag`, `deleteTag`, `addTagToImage`, `removeTagFromImage`, `getTagsForImage`: counts, order, case handling. C
 - [x] **DB-08** `getColorsForImage` in stored order. C
-- [~] **DB-09** `getSimilarityPrefs`, `setSimilarityPrefs`: tiers, limits 4–48, default 14, older saved formats, partial saves. T
-- [~] **DB-10** `getPreferences`, `setPreferences`: `preferences.json` with the same defaults, repair of bad values, and write-then-rename. T
+- [x] **DB-09** `getSimilarityPrefs`, `setSimilarityPrefs`: tiers, limits 4–48, default 14, older saved formats, partial saves. T
+- [x] **DB-10** `getPreferences`, `setPreferences`: `preferences.json` with the same defaults, repair of bad values, and write-then-rename. T
 
 ## 3. Import (`main/importer.ts`, `import-scan.ts`, `image-formats.ts`, `video.ts`)
 
@@ -80,7 +80,7 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - [x] **AI-10** `reanalyzeImages`, `reanalyzeAll`, `getAnalyzableCount`. T
 - [~] **AI-11** 8 s after launch, old search indexes are upgraded; an interrupted upgrade resumes next launch. T
 - [~] **AI-12** 10 s after the engine is ready, captions from older versions are redone, except items received by sync. T
-- [~] **AI-13** "Describe and tag new imports" off: imports skip the AI. T
+- [x] **AI-13** "Describe and tag new imports" off: imports skip the AI. T
 - [~] **AI-14** Everything except AI features works with the engine missing or stopped. T H
 
 ## 6. Search, similar images and moodboards (`main/ai/natural-search.ts`, `prompt-color.ts`)
@@ -113,20 +113,20 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - [~] **SVC-06** Captures: type from the response, unsupported stills become PNG, chosen board, banner and grid refresh. T
 - [~] **SVC-07** The extension folder is copied beside the library at every launch. T
 - [ ] **SVC-08** `installBrowserExtension`: browser choice, dialog text, path on the clipboard, opens the Extensions page. H
-- [~] **SVC-09** `getExtensionStatus`; the server starts and stops with its switch. T
+- [x] **SVC-09** `getExtensionStatus`; the server starts and stops with its switch. T
 - [ ] **SVC-10** The extension in Chrome captures an image and a video into the Rust app. H
 
 ## 9. Sync (`main/sync/`)
 
 - [~] **SYN-01** Change log, triggers, version clock, first-time backfill and device identity match. C
 - [~] **SYN-02** Request signing, replay and clock checks, sealed replies and file streams match byte for byte in both directions. T
-- [~] **SYN-03** Pairing: six-digit code, Allow, Codes Match, refusal, two-minute expiry, busy and failure messages. `pairWith`, `confirmPair`, `cancelPair`, `respondToPair`. T
+- [x] **SYN-03** Pairing: six-digit code, Allow, Codes Match, refusal, two-minute expiry, busy and failure messages. `pairWith`, `confirmPair`, `cancelPair`, `respondToPair`. T
 - [ ] **SYN-04** Found through Bonjour `_muse-sync._tcp` with the same details, so 1.6.0 and 2.0 see each other. `parity/sync.mjs bonjour` does this on one Mac, through 1.6.0's own Bonjour code; two real ones are still to be tried. H
 - [~] **SYN-05** Pull, files first, 50 rows a page, three downloads at once, damaged files refused. T
 - [~] **SYN-06** Conflicts, ties, duplicates merged, deletions, boards that would contain themselves. T
 - [~] **SYN-07** Nudges, the 60 s check, waking, network changes, quiet retries at 5, 15 and 30 s. T
 - [~] **SYN-08** `getSyncState`, `onSyncState`, `onSyncSummary`: countdown and toast totals. T
-- [~] **SYN-09** `setSyncEnabled`, `setSyncName`, `syncNow`, `leaveSync`; `sync.json` in the same format. T
+- [x] **SYN-09** `setSyncEnabled`, `setSyncName`, `syncNow`, `leaveSync`; `sync.json` in the same format. T
 - [ ] **SYN-10** A Mac paired under 1.6.0 stays paired: the key sealed by Electron's safeStorage is readable. A unit test opens one Electron sealed, with its stand-in for the keychain; the real keychain waits for a signed app. H
 - [~] **SYN-11** The grid refreshes at most every 3 s during a sync and once at the end. T
 - [~] **SYN-12** `verify-sync` passes with Rust on both sides, and with 1.6.0 on one side. T
@@ -191,18 +191,18 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - [x] **DLG-06** Export toast: stages, done and error for 3 s. S
 - [x] **DLG-07** AI toast: messages, count, moving colour halo, pulse when work is added, gone 2.5 s after finishing. S H
 - [x] **DLG-08** Sync toast: 5 s, combines syncs within 1.5 s, sits above the AI toast. S T
-- [ ] **DLG-09** Esc and clicking outside close each dialog exactly where they do now. H
-- [ ] **DLG-10** Pairing sheets on both Macs, over anything else that's open (`PairingPrompts.tsx`). S
+- [x] **DLG-09** Esc and clicking outside close each dialog exactly where they do now. H
+- [x] **DLG-10** Pairing sheets on both Macs, over anything else that's open (`PairingPrompts.tsx`). S
 
 ## 15. Settings (`R/settings/`)
 
-- [ ] **SET-01** Window with six sections; opens on the last section used, or the one asked for. S
-- [ ] **SET-02** General: version, last check, Check for Updates, switch, release notes (`getAppInfo`, `openReleaseNotes`, `triggerMenu`). S
-- [ ] **SET-03** Sync: off, on, nearby, paired, sending, receiving, error, leaving. S
-- [ ] **SET-04** Library: place, items, size, Trash count, Show in Finder, copies, automatic emptying (`getLibraryInfo`, `showLibraryInFinder`). S
-- [ ] **SET-05** AI: engine and models, update, re-analyze, describe imports, similar-image defaults (`getAiStatus`). S
-- [ ] **SET-06** Browser extension: install, switch with status, board picker with paths. S
-- [ ] **SET-07** Shortcuts: three groups. S
+- [x] **SET-01** Window with six sections; opens on the last section used, or the one asked for. S
+- [x] **SET-02** General: version, last check, Check for Updates, switch, release notes (`getAppInfo`, `openReleaseNotes`, `triggerMenu`). S
+- [x] **SET-03** Sync: off, on, nearby, paired, sending, receiving, error, leaving. S
+- [x] **SET-04** Library: place, items, size, Trash count, Show in Finder, copies, automatic emptying (`getLibraryInfo`, `showLibraryInFinder`). S
+- [x] **SET-05** AI: engine and models, update, re-analyze, describe imports, similar-image defaults (`getAiStatus`). S
+- [x] **SET-06** Browser extension: install, switch with status, board picker with paths. S
+- [x] **SET-07** Shortcuts: three groups. S
 
 ## 16. Package
 
@@ -226,6 +226,8 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - **Temporary files** left by an import or export that was cut short are cleared at the next launch, once
   an hour old. 1.6.0 has code for this but never runs it.
 
+- **Esc while changing this Mac's name** in Settings puts the old one back, as was meant. 1.6.0 saves
+  what had been typed.
 - **Cancelling a request to pair before the other Mac has answered.** 1.6.0 leaves the other Mac asking
   about it, and too busy to pair with anyone else, for two minutes. Here it's told.
 - **A Mac that goes to sleep or drops off the network without saying so** is shown as offline after about two

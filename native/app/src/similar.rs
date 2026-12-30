@@ -225,6 +225,7 @@ impl Strip {
             min: 4.,
             max: 36.,
             step: 1.,
+            line: 4.,
         };
         let small = |text: &'static str| tiny().medium().text_color(c(GRAY_400)).child(text);
         let button = |id: &'static str| {

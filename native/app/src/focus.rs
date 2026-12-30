@@ -383,6 +383,7 @@ impl Focus {
             min: 1.,
             max: MOST,
             step: 0.1,
+            line: 4.,
         };
         let zoom = (!is_video(image)).then(|| {
             div()

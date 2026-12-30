@@ -1,5 +1,6 @@
 //! One running Muse: its library, and what goes on in it behind the window.
 
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
@@ -59,6 +60,8 @@ pub struct Setup {
     pub ollama: String,
     pub releases: String,
     pub capture_port: u16,
+    /// The only address to sync at. `None` is every network.
+    pub sync_at: Option<IpAddr>,
 }
 
 impl Setup {
@@ -70,6 +73,7 @@ impl Setup {
             ollama: "http://127.0.0.1:11434".into(),
             releases: updates::RELEASES.into(),
             capture_port: capture::PORT,
+            sync_at: None,
         }
     }
 }
@@ -150,6 +154,11 @@ impl Muse {
     /// The library's folder.
     pub fn library(&self) -> &Path {
         &self.0.library
+    }
+
+    /// An installed Muse, rather than one being developed.
+    pub fn is_packaged(&self) -> bool {
+        self.0.setup.packaged
     }
 
     /// A connection for this thread.
@@ -409,13 +418,14 @@ impl Muse {
         if let Some(machine) = computer::id() {
             claim_device(&self.connect()?, &machine)?;
         }
-        let discover: Discover = Box::new(|seen| Ok(Box::new(Bonjour::start(seen, None)?)));
+        let host = self.0.setup.sync_at;
+        let discover: Discover = Box::new(move |seen| Ok(Box::new(Bonjour::start(seen, host)?)));
         let engine = SyncEngine::open(Options {
             user_data: self.0.setup.user_data.clone(),
             sealer: sealer(self.0.setup.packaged),
             name: computer::name(),
             discover,
-            host: None,
+            host,
             notice: pass_on(self.0.events.clone()),
         })?;
         self.0.sync.get_or_init(|| engine).start();

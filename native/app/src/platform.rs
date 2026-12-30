@@ -45,6 +45,15 @@ pub enum Drag {
     Ended,
 }
 
+/// When something was, as said in a sentence.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Day {
+    Today,
+    Yesterday,
+    /// "Mar 13".
+    Other(String),
+}
+
 pub fn is_address(text: &str) -> bool {
     let starts = |with: &str| {
         text.get(..with.len())

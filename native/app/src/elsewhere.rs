@@ -44,6 +44,20 @@ pub fn short_date(sqlite: &str) -> String {
     sqlite.chars().take(10).collect()
 }
 
+pub fn day(_: i64) -> super::Day {
+    super::Day::Other(String::new())
+}
+
+pub fn time(_: i64) -> String {
+    String::new()
+}
+
+pub fn in_order(a: &str, b: &str) -> std::cmp::Ordering {
+    a.to_lowercase().cmp(&b.to_lowercase())
+}
+
+pub fn ask_for_attention() {}
+
 /// Videos show their still until step 6.
 pub struct Clip;
 

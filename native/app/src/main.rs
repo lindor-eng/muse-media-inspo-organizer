@@ -19,10 +19,12 @@ mod menus;
 mod models;
 mod moving;
 mod new_board;
+mod pairing;
 mod palette;
 mod parts;
 mod pictures;
 mod platform;
+mod settings;
 mod shell;
 mod sidebar;
 mod similar;
@@ -107,6 +109,9 @@ fn setup() -> Result<Setup> {
     if let Ok(address) = env::var("MUSE_RELEASES") {
         setup.releases = address;
     }
+    setup.sync_at = env::var("MUSE_SYNC_AT")
+        .ok()
+        .and_then(|address| address.parse().ok());
     if let Some(port) = env::var("MUSE_CAPTURE_PORT")
         .ok()
         .and_then(|port| port.parse().ok())
@@ -200,7 +205,16 @@ fn start(setup: Setup, cx: &mut App) -> Result<()> {
     menus::setup(cx);
     open_window(cx);
     cx.spawn(async move |cx| {
+        let mut asked = false;
         while let Some(event) = heard.next().await {
+            // Someone at the other computer is waiting for an answer.
+            if let Event::Sync(state) = &event {
+                let asking = pairing::is_asked(state);
+                if asking && !asked {
+                    platform::ask_for_attention();
+                }
+                asked = asking;
+            }
             cx.update(|cx| {
                 // With the window closed there's no one to tell, and it reads everything as it opens.
                 if let Some(window) = cx.global::<Open>().window {

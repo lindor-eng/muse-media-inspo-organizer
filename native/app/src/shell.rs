@@ -15,7 +15,9 @@ use crate::grid::Grid;
 use crate::input;
 use crate::models::Models;
 use crate::new_board::NewBoard;
+use crate::pairing::Pairing;
 use crate::platform::{self, Drag, is_address};
+use crate::settings::Settings;
 use crate::sidebar::Sidebar;
 use crate::store::Store;
 use crate::theme::*;
@@ -34,6 +36,8 @@ pub struct Shell {
     ai: Entity<AiToast>,
     pub bundles: Entity<Bundles>,
     new_board: Entity<NewBoard>,
+    settings: Entity<Settings>,
+    pairing: Entity<Pairing>,
     pub models: Entity<Models>,
     pub updating: Entity<Updating>,
     focus: FocusHandle,
@@ -78,6 +82,8 @@ impl Shell {
             ai: cx.new(|cx| AiToast::new(store.clone(), cx)),
             bundles: cx.new(|cx| Bundles::new(store.clone(), cx)),
             new_board: cx.new(|cx| NewBoard::new(store.clone(), window, cx)),
+            settings: cx.new(|cx| Settings::new(store.clone(), window, cx)),
+            pairing: cx.new(|cx| Pairing::new(store.clone(), cx)),
             models: cx.new(|cx| Models::new(store.clone(), cx)),
             updating: cx.new(|cx| Updating::new(store.clone(), cx)),
             store,
@@ -122,7 +128,18 @@ impl Shell {
                 cx.stop_propagation();
                 return;
             }
-            self.store.update(cx, |store, _| store.incoming = false);
+            // So did the name being typed in Settings.
+            if self
+                .settings
+                .update(cx, |settings, cx| settings.leave_name(window, cx))
+            {
+                cx.stop_propagation();
+                return;
+            }
+            self.store.update(cx, |store, cx| {
+                store.incoming = false;
+                store.close_settings(cx);
+            });
             self.grid.update(cx, |grid, cx| grid.escape(cx));
             self.open.update(cx, |open, cx| open.close(cx));
             self.bundles.update(cx, |bundles, cx| bundles.dismiss(cx));
@@ -256,6 +273,8 @@ impl Render for Shell {
             )
             .child(self.bundles.clone())
             .child(self.new_board.clone())
+            .child(self.settings.clone())
+            .child(self.pairing.clone())
             .child(self.models.clone())
             .child(self.updating.clone())
             .when(incoming, |shell| {

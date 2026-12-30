@@ -136,6 +136,8 @@ pub struct Input {
     lines: bool,
     /// Enter is for whoever has the field, though it has lines.
     enters: bool,
+    /// As a browser counts them.
+    most: usize,
     selected: Range<usize>,
     backwards: bool,
     marked: Option<Range<usize>>,
@@ -184,6 +186,7 @@ impl Input {
             placeholder: placeholder.into(),
             lines: false,
             enters: false,
+            most: usize::MAX,
             selected: 0..0,
             backwards: false,
             marked: None,
@@ -211,6 +214,12 @@ impl Input {
     /// A text area where only Shift-Enter starts a new line.
     pub fn enters(mut self) -> Self {
         self.enters = true;
+        self
+    }
+
+    /// What's typed or pasted past this many letters is left out.
+    pub fn at_most(mut self, most: usize) -> Self {
+        self.most = most;
         self
     }
 
@@ -429,6 +438,18 @@ impl Input {
         } else {
             with.replace(['\r', '\n'], "")
         };
+        let long = |text: &str| text.encode_utf16().count();
+        let mut room = self
+            .most
+            .saturating_sub(long(&self.text) - long(&self.text[range.clone()]));
+        let with: String = with
+            .chars()
+            .take_while(|letter| {
+                let fits = letter.len_utf16() <= room;
+                room = room.saturating_sub(letter.len_utf16());
+                fits
+            })
+            .collect();
         self.text.replace_range(range.clone(), &with);
         let end = range.start + with.len();
         self.selected = end..end;
