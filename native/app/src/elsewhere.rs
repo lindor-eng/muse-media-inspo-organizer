@@ -1,7 +1,10 @@
 //! Windows' own pieces, still to be written. Until then the window opens without them.
 
+use std::path::Path;
+
 use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use gpui::{App, Bounds, Entity, Pixels, Size, Window};
+use muse_core::extension::Browser;
 
 use super::Drag;
 use crate::store::Store;
@@ -45,7 +48,7 @@ pub fn short_date(sqlite: &str) -> String {
 pub struct Clip;
 
 impl Clip {
-    pub fn new(_: &std::path::Path, _: &mut Window, _: &mut App) -> anyhow::Result<Self> {
+    pub fn new(_: &Path, _: &mut Window, _: &mut App) -> anyhow::Result<Self> {
         anyhow::bail!("videos don't play here yet")
     }
     pub fn view(&self) -> gpui::AnyElement {
@@ -70,3 +73,11 @@ impl Clip {
 }
 
 pub fn hide_mouse() {}
+
+pub fn default_browser() -> Option<Browser> {
+    None
+}
+
+pub fn open_with(_: &Path, _: &str) -> std::io::Result<()> {
+    Err(std::io::ErrorKind::Unsupported.into())
+}

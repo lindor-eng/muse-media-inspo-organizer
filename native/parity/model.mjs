@@ -34,8 +34,32 @@ export const briefs = {
 };
 const lists = ['1. A neon poster glowing over a city street at night\n2) Brutalist concrete tower under an orange sky\n- too short\n* A pastel flower laid on cream paper with ink type\n4. One more than was asked for, about a chrome car', 'No list, but a line long enough to be taken for one', ''];
 
+/** What a scene can change as it goes: `models` there are, how a `pull` ends, and what the site has. */
+export const world = { models: [], package: 2 };
+let changed = [];
+export function change(what) {
+  Object.assign(world, what);
+  for (const go of changed.splice(0)) go();
+}
+export async function until(key) {
+  while (world[key] == null) await new Promise((go) => changed.push(go));
+  return world[key];
+}
+
+/** Two gigabytes of six, then nothing more until the scene says how it ends. */
+async function pull(model, res) {
+  if (world.pull === 'refused') { res.writeHead(500).end('the disk is full'); return; }
+  const say = (what) => res.write(`${JSON.stringify(what)}\n`);
+  res.writeHead(200, { 'content-type': 'application/x-ndjson' });
+  say({ status: 'pulling manifest' });
+  say({ status: `pulling ${model.length}f3c`, total: 6_100_000_000, completed: 2_400_000_000 });
+  await until('pull');
+  say({ status: 'success' });
+  res.end();
+}
+
 function answer(url, body) {
-  if (url === '/api/tags') return { models: [] };
+  if (url === '/api/tags') return { models: world.models.map((name) => ({ name })) };
   const ask = JSON.parse(body);
   if (url === '/api/embeddings') return ask.prompt.includes('unembeddable') ? null : { embedding: embed(ask.prompt.replace(/^search_\w+: /, '')) };
   const n = number(body);
@@ -52,6 +76,7 @@ export async function serve(side, thinking = 0) {
     req.on('data', (d) => { body += d; });
     req.on('end', () => {
       if (body) asked[side].push(`${req.url} ${body}`);
+      if (req.url === '/api/pull') { pull(JSON.parse(body).name ?? JSON.parse(body).model, res); return; }
       const reply = answer(req.url, body);
       setTimeout(() => {
         res.writeHead(reply ? 200 : 500, { 'content-type': 'application/json' });

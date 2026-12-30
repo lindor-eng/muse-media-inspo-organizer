@@ -5,11 +5,12 @@
 //! a browser offers, and never takes the mouse. Finder's drags offer a URL as well, so they land
 //! here too and never reach GPUI's own file handler: this view reads every drag, ours included.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use gpui::{App, AppContext as _, Bounds, Entity, Pixels, Point, Size, Window, point, px, size};
 use muse_core::drag;
+use muse_core::extension::Browser;
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{
@@ -20,7 +21,7 @@ use objc2_app_kit::{
     NSDraggingDestination, NSDraggingInfo, NSDraggingItem, NSDraggingSession, NSDraggingSource,
     NSEvent, NSFont, NSImage, NSMenu, NSMenuItem, NSPasteboard, NSPasteboardTypeFileURL,
     NSPasteboardTypeHTML, NSPasteboardTypePNG, NSPasteboardTypeString, NSPasteboardTypeTIFF,
-    NSPasteboardTypeURL, NSPasteboardWriting, NSView, NSWindow, NSWindowStyleMask,
+    NSPasteboardTypeURL, NSPasteboardWriting, NSView, NSWindow, NSWindowStyleMask, NSWorkspace,
 };
 use objc2_core_media::kCMVideoCodecType_VP9;
 use objc2_foundation::{
@@ -494,6 +495,30 @@ pub fn within(outside: Size<Pixels>) -> Size<Pixels> {
     size(px(inside.width as f32), px(inside.height as f32))
 }
 
+/// What opens web pages, by the name its icon has in the Finder.
+pub fn default_browser() -> Option<Browser> {
+    let page = NSURL::URLWithString(&NSString::from_str("https://example.com"))?;
+    let app = NSWorkspace::sharedWorkspace().URLForApplicationToOpenURL(&page)?;
+    let path = PathBuf::from(app.path()?.to_string());
+    Some(Browser {
+        name: path.file_stem()?.to_string_lossy().into_owned(),
+        path,
+    })
+}
+
+/// Has `app` open an address, whichever browser is the usual one.
+pub fn open_with(app: &Path, address: &str) -> std::io::Result<()> {
+    let status = std::process::Command::new("open")
+        .arg("-a")
+        .arg(app)
+        .arg(address)
+        .status()?;
+    if status.success() {
+        return Ok(());
+    }
+    Err(std::io::Error::other(format!("open: {status}")))
+}
+
 pub fn show_about() {
     let mtm = MainThreadMarker::new().expect("menus are on the main thread");
     NSApplication::sharedApplication(mtm).orderFrontStandardAboutPanel(None);
@@ -502,6 +527,11 @@ pub fn show_about() {
 pub fn bring_all_to_front() {
     let mtm = MainThreadMarker::new().expect("menus are on the main thread");
     NSApplication::sharedApplication(mtm).arrangeInFront(None);
+}
+
+/// Until it next moves.
+pub fn hide_mouse() {
+    NSCursor::setHiddenUntilMouseMoves(true);
 }
 
 #[cfg(test)]
@@ -562,9 +592,4 @@ mod tests {
             (vec![url.to_string()], Some("<img>"))
         );
     }
-}
-
-/// Until it next moves.
-pub fn hide_mouse() {
-    NSCursor::setHiddenUntilMouseMoves(true);
 }

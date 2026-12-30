@@ -1,5 +1,5 @@
 // What Muse talks to: the browser extension, its Ollama, and its releases.
-//   node parity/services.mjs [extension|ollama|releases]
+//   node parity/services.mjs [extension|ollama|releases|notes]
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -220,6 +220,19 @@ async function releases() {
   server.close();
 }
 
-const parts = { extension, ollama, releases };
+// ---- What a release says about itself
+
+async function notes() {
+  const bits = ['**GPU acceleration works.** The engine was missing', '# What\'s fixed', '## ⚠️ Install this one by hand (just once)', '- **Faster** scrolling', '- plain point with `code` and [a link](https://x.y)', '* starred *point* with _em_ and snake_case_name', '---', '-----',
+    'Install: open the .pkg', 'To install, drag it', 'Download below', 'SHA256: abc', 'Checksummed', 'Requires macOS 14', 'Full Changelog: v1...v2', 'Built from abc', 'Installer changes. More about it.', 'Heads up: your library moves. Really!', 'heads-up — read on', 'BREAKING changes ahead', 'Breakingly quick',
+    'A very long point that goes on and on, well past what could ever fit on one line of the dialog, and then some more', `**${'unbroken'.repeat(12)}**`, `Warning: ${'many words here; '.repeat(12)}`, '**Password prompt (the app is unsigned, so macOS asks).** Yes', '🎉 Party 🎊 time.', '![shot](a.png) Pictures!', '2*3*4 and *a*b* and __init__ and _x_y_', '**Same.**', '**same**', '1. First. Second.', '**', '** a ** b', '# ', '#no heading', '名前 is *新しい*。 Yes. No', 'é_word_ and *é*é', 'Version 1.6.0 is here. Good', 'ends with colon:', '- ', '-not a bullet', '  - nested **bold** later', 'one\nline then. another\nline', '❗ Look', 'line with trailing…', '(all aside)', '[x](y)', '`', '\u00a0nbsp\u00a0lead. x', '—', 'a.b.c? d', '**No (a) end (b)**', '**A**B', 'https://a.b/_c_d_'];
+  let seed = 7;
+  const next = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
+  const made = Array.from({ length: 1500 }, () => Array.from({ length: 1 + next(9) }, () => bits[next(bits.length)] + ['\n', '\n\n', '\r\n\r\n', '\n\n\n', '\r\n'][next(5)]).join(''));
+  const real = process.env.NOTES ? JSON.parse(fs.readFileSync(process.env.NOTES, 'utf-8')) : [];
+  await both('release notes', null, ['', '  \n ', ...bits, ...real, ...made].map((text) => ['update:summarize', text]));
+}
+
+const parts = { extension, ollama, releases, notes };
 const wanted = process.argv.slice(2);
 await compare(() => Promise.all(Object.entries(parts).filter(([name]) => !wanted.length || wanted.includes(name)).map(([, part]) => part())));

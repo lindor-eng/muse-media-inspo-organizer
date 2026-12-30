@@ -5,15 +5,14 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use futures::StreamExt as _;
-use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use gpui::{
     AnyElement, Bounds, Context, Div, Entity, ObjectFit, Pixels, SharedString, Subscription, Task,
     Window, deferred, div, img, prelude::*,
 };
+use muse_core::Event;
 use muse_core::bundle::{self, Applied, Exported, Incoming, Phase, Side, Step};
-use muse_core::{Event, Muse};
 
-use crate::parts::{backdrop, checkbox, progress_bar};
+use crate::dialogs::{away, backdrop, checkbox, progress_bar};
 use crate::pictures::{Picture, Pictures, Wanted};
 use crate::store::Store;
 use crate::theme::*;
@@ -51,19 +50,6 @@ pub struct Bundles {
     /// The grid, which the toast is in the middle of.
     pub over: Bounds<Pixels>,
     _watch: Subscription,
-}
-
-/// Runs `work` away from the window. The steps it goes through come first, then how it ended.
-fn away<T: Send + 'static>(
-    muse: &Muse,
-    cx: &Context<Bundles>,
-    work: impl FnOnce(&Muse, &mut dyn FnMut(Step)) -> anyhow::Result<T> + Send + 'static,
-) -> (UnboundedReceiver<Step>, Task<anyhow::Result<T>>) {
-    let (say, steps) = unbounded();
-    let muse = muse.clone();
-    let ending =
-        cx.background_spawn(async move { work(&muse, &mut |step| drop(say.unbounded_send(step))) });
-    (steps, ending)
 }
 
 fn size(bytes: u64) -> String {
@@ -416,7 +402,7 @@ impl Bundles {
         let gone = leaves.then_some(move |_: &mut Window, cx: &mut gpui::App| {
             here.update(cx, |this, cx| this.dismiss(cx)).ok();
         });
-        Some(backdrop("bundle", 0.55, 60, gone, inside, window).into_any_element())
+        Some(backdrop("bundle", black(0.55), 60, gone, inside, window).into_any_element())
     }
 
     fn closing(&self, label: &'static str, window: &mut Window, cx: &mut Context<Self>) -> Div {

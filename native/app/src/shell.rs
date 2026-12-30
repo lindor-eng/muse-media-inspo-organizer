@@ -13,11 +13,14 @@ use crate::details::Details;
 use crate::focus::Focus;
 use crate::grid::Grid;
 use crate::input;
+use crate::models::Models;
+use crate::new_board::NewBoard;
 use crate::platform::{self, Drag, is_address};
 use crate::sidebar::Sidebar;
 use crate::store::Store;
 use crate::theme::*;
 use crate::toasts::AiToast;
+use crate::updating::Updating;
 
 /// What + and − change thumbnails by.
 const STEP: f32 = 24.;
@@ -30,6 +33,9 @@ pub struct Shell {
     details: Entity<Details>,
     ai: Entity<AiToast>,
     pub bundles: Entity<Bundles>,
+    new_board: Entity<NewBoard>,
+    pub models: Entity<Models>,
+    pub updating: Entity<Updating>,
     focus: FocusHandle,
     _watch: Vec<Subscription>,
 }
@@ -71,6 +77,9 @@ impl Shell {
             details: cx.new(|cx| Details::new(store.clone(), window, cx)),
             ai: cx.new(|cx| AiToast::new(store.clone(), cx)),
             bundles: cx.new(|cx| Bundles::new(store.clone(), cx)),
+            new_board: cx.new(|cx| NewBoard::new(store.clone(), window, cx)),
+            models: cx.new(|cx| Models::new(store.clone(), cx)),
+            updating: cx.new(|cx| Updating::new(store.clone(), cx)),
             store,
             focus,
             _watch,
@@ -117,6 +126,7 @@ impl Shell {
             self.grid.update(cx, |grid, cx| grid.escape(cx));
             self.open.update(cx, |open, cx| open.close(cx));
             self.bundles.update(cx, |bundles, cx| bundles.dismiss(cx));
+            self.new_board.update(cx, |board, cx| board.dismiss(cx));
         }
         let by = match pressed.key.as_str() {
             "left" => -1,
@@ -245,6 +255,9 @@ impl Render for Shell {
                 .with_priority(40),
             )
             .child(self.bundles.clone())
+            .child(self.new_board.clone())
+            .child(self.models.clone())
+            .child(self.updating.clone())
             .when(incoming, |shell| {
                 shell.child(
                     deferred(

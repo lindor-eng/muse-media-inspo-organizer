@@ -8,13 +8,17 @@ mod choices;
 #[cfg(target_os = "macos")]
 mod clip_mac;
 mod details;
+mod dialogs;
 #[cfg(feature = "driver")]
 mod driver;
+mod extension;
 mod focus;
 mod grid;
 mod input;
 mod menus;
+mod models;
 mod moving;
+mod new_board;
 mod palette;
 mod parts;
 mod pictures;
@@ -26,6 +30,7 @@ mod store;
 mod syncing;
 mod theme;
 mod toasts;
+mod updating;
 mod video;
 
 use std::path::{Path, PathBuf};
@@ -98,6 +103,9 @@ fn setup() -> Result<Setup> {
     }
     if let Ok(address) = env::var("MUSE_OLLAMA") {
         setup.ollama = address;
+    }
+    if let Ok(address) = env::var("MUSE_RELEASES") {
+        setup.releases = address;
     }
     if let Some(port) = env::var("MUSE_CAPTURE_PORT")
         .ok()

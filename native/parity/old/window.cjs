@@ -111,12 +111,12 @@ const does = {
     fs.writeFileSync(to, picture.toPNG());
   },
   script: ({ code }) => window.webContents.executeJavaScript(code),
-  // A menu item that asks for a file, answered with this one.
+  // A menu item. If it asks for a file, it's answered with this one.
   menu: ({ item, path }) => {
     dialog.showSaveDialog = async () => ({ canceled: false, filePath: path });
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] });
     // Its own click looks for a window in front, and this one never is.
-    window.webContents.send(item.startsWith('Export') ? 'menu:exportLibrary' : 'menu:importLibrary');
+    window.webContents.send({ E: 'menu:exportLibrary', I: 'menu:importLibrary', U: 'menu:updateModel', C: 'menu:checkUpdate' }[item[0]]);
   },
   tell: ({ channel, value }) => window.webContents.send(channel, value),
 };

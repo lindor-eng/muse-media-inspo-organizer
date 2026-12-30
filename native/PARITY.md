@@ -70,14 +70,14 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 
 - [~] **AI-01** `ensureOllamaServer`: uses a running server, else starts the bundled one on 127.0.0.1:11434 with models in `ollama-models`. Overlapping calls share one start; 60 s limit; a stuck server is replaced; stopped on quit. T H
 - [~] **AI-02** Each start failure gives its reason and message (`shared/ollama-status.ts`); lost executable permissions are repaired. T
-- [~] **AI-03** `isOllamaServerRunning`, `isModelReady`, `pullModel`, `onPullProgress`. T
+- [x] **AI-03** `isOllamaServerRunning`, `isModelReady`, `pullModel`, `onPullProgress`. T
 - [~] **AI-04** Stills: thumbnail at 1024 px, same prompt and options, same reading of the reply including its fallbacks. C
 - [~] **AI-05** Video: six frames in a 3 × 2 sheet, 1536 px, same prompt. C
 - [~] **AI-06** Tags and descriptions are written the same way; a refresh never touches tags added by hand or edited titles. T
 - [~] **AI-07** Embeddings: same composed text, `search_document: ` and `search_query: ` prefixes, unit length, 768 values. `embeddingsHasForImage`. C
 - [~] **AI-08** Queue: one worker, user and background lanes, user first; no duplicates; background work asked for by hand moves up; counts grow while running and reset when empty. T
 - [~] **AI-09** `onAutotagProgress`, `onEmbeddingProgress`: same events, order and wording. T
-- [~] **AI-10** `reanalyzeImages`, `reanalyzeAll`, `getAnalyzableCount`. T
+- [x] **AI-10** `reanalyzeImages`, `reanalyzeAll`, `getAnalyzableCount`. T
 - [~] **AI-11** 8 s after launch, old search indexes are upgraded; an interrupted upgrade resumes next launch. T
 - [~] **AI-12** 10 s after the engine is ready, captions from older versions are redone, except items received by sync. T
 - [~] **AI-13** "Describe and tag new imports" off: imports skip the AI. T
@@ -89,7 +89,7 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - [x] **SEA-02** `getSimilarImages`: same order and percentages for all four lenses. C
 - [x] **SEA-03** Colors refine: same set and order, including the palette fill-in for the open image. C
 - [~] **SEA-04** Fallback ranking when the vector search returns nothing, and for images with no embedding. C
-- [~] **SEA-05** `searchForMoodboard`: brief parsing, example captions, themes taking turns, exclusions, colour words, near-duplicate removal and board selection. Compared with the same recorded AI replies on both sides. C
+- [x] **SEA-05** `searchForMoodboard`: brief parsing, example captions, themes taking turns, exclusions, colour words, near-duplicate removal and board selection. Compared with the same recorded AI replies on both sides. C
 - [~] **SEA-06** High accuracy: at most 20 visual checks, a failed check keeps the image, replacements checked too. C
 - [~] **SEA-07** `onMoodboardProgress`: analyzing, scanning, verifying n/total. T
 
@@ -106,7 +106,7 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 ## 8. Trash, updates and browser extension
 
 - [~] **SVC-01** Automatic emptying after 7, 30 or 90 days: 15 s after launch, then every 6 hours. T
-- [~] **SVC-02** `checkForUpdate`: version comparison, `.pkg` choice, no release means up to date; the result is remembered. T
+- [x] **SVC-02** `checkForUpdate`: version comparison, `.pkg` choice, no release means up to date; the result is remembered. T
 - [~] **SVC-03** 12 s after launch when switched on, packaged app only (`onUpdateAvailable`). T
 - [ ] **SVC-04** `downloadUpdate`, `onUpdateProgress`, `installUpdate`: password prompt, cancel, relaunch. H
 - [~] **SVC-05** Capture server on 127.0.0.1:47821: only the extension's ID and loopback hosts, 512 MB limit, same answers and errors; never fetches an address. T
@@ -183,10 +183,10 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 
 ## 14. Dialogs and toasts (`R/layout/`)
 
-- [ ] **DLG-01** AI Setup: every state in `ModelSetup.tsx`. S
-- [ ] **DLG-02** Update AI Model: every state in `ModelUpdateDialog.tsx`, with the time estimate. S
-- [ ] **DLG-03** Software Update: every state in `UpdateDialog.tsx`; highlights, warnings and full notes from `lib/release-notes.ts`. S T
-- [ ] **DLG-04** New board: AI and empty modes, limits 3–100, default 24, name taken from the prompt, every stage. S T
+- [x] **DLG-01** AI Setup: every state in `ModelSetup.tsx`. S
+- [x] **DLG-02** Update AI Model: every state in `ModelUpdateDialog.tsx`, with the time estimate (what it says for an empty library isn't compared). S
+- [x] **DLG-03** Software Update: every state in `UpdateDialog.tsx`; highlights, warnings and full notes from `lib/release-notes.ts`. S T
+- [x] **DLG-04** New board: AI and empty modes, limits 3–100, default 24, name taken from the prompt, every stage. S T
 - [x] **DLG-05** Import Library: reading, duplicates side by side, apply to the rest, progress, done, error. S
 - [x] **DLG-06** Export toast: stages, done and error for 3 s. S
 - [x] **DLG-07** AI toast: messages, count, moving colour halo, pulse when work is added, gone 2.5 s after finishing. S H
@@ -238,7 +238,10 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
   copies the picture.
 - **Leaving a picture with its title half changed** forgets the change. 1.6.0 can save it on the next one opened.
 - **Esc after dragging a video's time line** closes the picture. In 1.6.0 it does nothing until something else is clicked.
-- **When an export or import fails** it says why, without "Error invoking remote method…" before it.
+- **When an export, import, download or update fails** it says why, without "Error invoking remote method…" before it, and with a full stop before the next sentence.
+- **Check for Updates… while an update is downloading** leaves it to finish. 1.6.0 starts over, then installs the first one anyway.
+- **A model that stops downloading halfway** says so. 1.6.0 takes it for finished.
+- **Boards named from a prompt** keep words with accents whole: "Naïve", not "NaïVe".
 - **The empty board** stays centred while the import banner shows. 1.6.0 pushes it down and adds a scrollbar.
 
 - **A model download that fails part way.** 1.6.0 ignores what Ollama says about it and shows "done".

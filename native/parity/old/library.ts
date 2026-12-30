@@ -11,6 +11,7 @@ import Database from 'better-sqlite3';
 import * as sqliteVec from 'sqlite-vec';
 import { initDatabase } from '../../../src/main/database/connection';
 import { loadSimilarityPrefs, saveSimilarityPrefs } from '../../../src/main/database/similarity-prefs';
+import { summarizeReleaseNotes } from '../../../src/renderer/lib/release-notes';
 import { asked, sent } from './electron';
 import { ensureOllamaServer, isModelAvailable, pullModel, stopOllamaServer } from '../../../src/main/ai/ollama-server';
 import { browserExtensionId, installedExtensionDir, syncBrowserExtension } from '../../../src/main/browser-extension';
@@ -149,6 +150,7 @@ function handlers(db: Database.Database): Map<string, Handler> {
     return { update: info ?? null, error: error ?? null };
   });
   add('update:isNewer', (candidate: string, current: string) => isNewerVersion(candidate, current));
+  add('update:summarize', (notes: string) => summarizeReleaseNotes(notes));
   add('update:download', async (info: Parameters<typeof downloadUpdate>[0]) => {
     let last: unknown = null;
     const file = await downloadUpdate(info, (p) => { last = [p.completed, p.total]; });

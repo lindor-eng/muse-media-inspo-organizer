@@ -9,7 +9,7 @@ import readline from 'node:readline';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { bundle, copy, dump, electron, environment, idsIn, native, old, problems, repo, report, rust, rustRun, withoutOurs, work } from './common.mjs';
-import { number, serve, words } from './model.mjs';
+import { change, number, serve, until, words, world } from './model.mjs';
 import { scenes } from './scenes.mjs';
 
 const require = createRequire(path.join(repo, 'package.json'));
@@ -29,6 +29,9 @@ async function buildOld() {
     transform: (code, id) => (id.includes('/src/main/')
       ? code.replace('CAPTURE_PORT = 47821', 'CAPTURE_PORT = 1').replace('OLLAMA_PORT = 11434', 'OLLAMA_PORT = Number(process.env.MUSE_OLLAMA_PORT)')
         .replace("titleBarStyle: 'default',", "titleBarStyle: 'default', show: false, paintWhenInitiallyHidden: true,")
+        .replace(/const LATEST_RELEASE_URL\s*=\s*[^;]+;/, 'const LATEST_RELEASE_URL = process.env.MUSE_RELEASES;')
+        // Installing would ask whoever is here for their password.
+        .replace("execFile('osascript', ['-e', appleScript]", "execFile('/bin/sh', ['-c', 'sleep 2; printf \"The installer said no.\" >&2; exit 1']")
         .replace('contextIsolation: true,', 'contextIsolation: true, backgroundThrottling: false,')
       : null),
   };
@@ -37,13 +40,17 @@ async function buildOld() {
   const main = (input, file) => build({ input: path.join(repo, input), platform: 'node', logLevel: 'warn', external, plugins: [hidden], transform: { define }, output: { file: path.join(app, 'build', file), format: 'cjs' } });
   const vite = await import(pathToFileURL(path.join(repo, 'node_modules/vite/dist/node/index.js')));
   await Promise.all([
-    main('src/main/index.ts', 'main.cjs'),
+    main('src/main/index.ts', 'main.cjs').then(() => {
+      if (/osascript['"], *\[/.test(fs.readFileSync(path.join(app, 'build/main.cjs'), 'utf-8'))) throw new Error('1.6.0 could still install an update');
+    }),
     main('src/preload/preload.ts', 'preload.js'),
     vite.build({ root: repo, configFile: path.join(repo, 'vite.renderer.config.ts'), base: './', logLevel: 'warn', build: { outDir: path.join(app, 'renderer/main_window'), emptyOutDir: true } }),
   ]);
   fs.copyFileSync(path.join(native, 'parity/old/window.cjs'), path.join(app, 'build/window.cjs'));
   fs.writeFileSync(path.join(app, 'package.json'), JSON.stringify({ name: 'Muse', productName: 'Muse', version: '1.6.0', main: 'build/window.cjs' }));
   fs.symlinkSync(path.join(repo, 'node_modules'), path.join(app, 'node_modules'));
+  fs.mkdirSync(path.join(app, 'resources'));
+  fs.symlinkSync(path.join(repo, 'resources/ffmpeg'), path.join(app, 'resources/ffmpeg'));
 }
 
 // MARK: - A library with a little of everything
@@ -94,7 +101,7 @@ async function makeLibrary() {
 // MARK: - Both windows
 
 function open(command, args, env) {
-  const child = spawn(command, args, { env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn(command, args, { env: { ...process.env, TMPDIR: work, ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
   const lines = readline.createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   let errors = '';
   child.stderr.on('data', (d) => { errors += d; });
@@ -119,8 +126,8 @@ function open(command, args, env) {
 }
 
 const nowhere = 'http://127.0.0.1:1';
-const openOld = (dir, ai) => open(electron, [app], { MUSE_USER_DATA_DIR: dir, ELECTRON_RUN_AS_NODE: undefined, MUSE_OLLAMA_PORT: new URL(ai ? environment.old.MUSE_OLLAMA : nowhere).port });
-const openNew = (dir, ai) => open(path.join(native, 'target/release/muse'), [], { MUSE_USER_DATA_DIR: dir, MUSE_DRIVE: '1', MUSE_OLLAMA: ai ? environment.rust.MUSE_OLLAMA : nowhere, MUSE_RESOURCES: '/nowhere', MUSE_CAPTURE_PORT: '0' });
+const openOld = (dir, { ai, setup }) => open(electron, [app], { MUSE_USER_DATA_DIR: dir, ELECTRON_RUN_AS_NODE: undefined, MUSE_KEEP_SETUP: setup ? '1' : undefined, MUSE_RELEASES: `${web}/release`, MUSE_OLLAMA_PORT: new URL(ai ? environment.old.MUSE_OLLAMA : nowhere).port });
+const openNew = (dir, { ai, setup }) => open(path.join(native, 'target/release/muse'), [], { MUSE_USER_DATA_DIR: dir, MUSE_DRIVE: '1', MUSE_KEEP_SETUP: setup ? '1' : undefined, MUSE_RELEASES: `${web}/release`, MUSE_OLLAMA: ai ? environment.rust.MUSE_OLLAMA : nowhere, MUSE_RESOURCES: '/nowhere', MUSE_CAPTURE_PORT: '0' });
 
 /** How often something was written, which depends on what else was going on. */
 const settled = (d) => ({ ...withoutOurs(d), rows: { ...withoutOurs(d).rows, sync_rows: d.rows.sync_rows.map((r) => ({ ...r, seq: 0 })), sync_state: [] } });
@@ -147,13 +154,15 @@ async function compare(name, a, b) {
 
 async function play(scene, library) {
   const [dirA, dirB] = ['old', 'new'].map((side) => copy(library.dir, `${scene.name}-${side}`));
-  const sides = [openOld(dirA, scene.ai), openNew(dirB, scene.ai)];
+  const sides = [openOld(dirA, scene), openNew(dirB, scene)];
   const steps = JSON.parse(JSON.stringify(scene.steps).replaceAll('$PICTURES', pictures).replaceAll('$WEB', web).replaceAll('$MADE', made));
   try {
     const [a, b] = await Promise.all(sides.map((s) => s.ready));
     if (JSON.stringify(a.ready) !== JSON.stringify(b.ready)) said(`  the windows are ${a.ready} and ${b.ready}`);
     for (const step of steps) {
-      if (step.shot) {
+      if (step.world) {
+        change(step.world);
+      } else if (step.shot) {
         const files = ['old', 'new'].map((side) => path.join(out, `${step.shot}.${side}.png`));
         await Promise.all(sides.map((s, i) => s.ask({ do: 'shot', to: files[i] })));
         await compare(step.shot, ...files);
@@ -178,8 +187,23 @@ const made = path.join(work, 'made');
 fs.mkdirSync(made);
 fs.writeFileSync(path.join(made, 'drawing.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect width="24" height="24" fill="#fde68a"/><circle cx="12" cy="12" r="9" fill="none" stroke="#1d4ed8" stroke-width="1.5"/><path d="M7 14l5-7 5 7z" fill="#be185d"/></svg>');
 
-/** The first picture, as though from a site. */
-const site = http.createServer((_, res) => {
+const PACKAGE = 9 * 1024 * 1024;
+/** A site with a picture, and with a new Muse or whatever else `world.release` says. */
+const site = http.createServer(async (req, res) => {
+  if (req.url === '/release') {
+    await until('release');
+    if (world.release === 500) return res.writeHead(500).end();
+    const pkg = { name: 'Muse-Installer-9.1.0-arm64.pkg', size: PACKAGE, browser_download_url: `${web}/pkg` };
+    return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ draft: false, assets: [{ ...pkg, ...world.release?.asset }], tag_name: 'v0.1', ...world.release }));
+  }
+  if (req.url === '/pkg') {
+    // Part of it, and then whatever the scene says.
+    res.writeHead(200, { 'content-length': PACKAGE });
+    res.write(Buffer.alloc(world.package * 1024 * 1024));
+    const end = await until('packageEnds');
+    if (end === 'cut') return res.destroy();
+    return res.end(Buffer.alloc(PACKAGE - world.package * 1024 * 1024));
+  }
   const first = fs.readdirSync(pictures).filter((f) => /\.png$/i.test(f)).sort()[0];
   res.writeHead(200, { 'content-type': 'image/png' }).end(fs.readFileSync(path.join(pictures, first)));
 });

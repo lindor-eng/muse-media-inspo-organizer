@@ -14,6 +14,7 @@ use gpui::{
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, OperatingSystem, Pixels,
     PlatformInput, Point, ScrollDelta, ScrollEvent, WindowHandle, point, px,
 };
+use muse_core::updates::Update;
 use muse_core::{Event, Work};
 use serde::Deserialize;
 
@@ -91,9 +92,10 @@ enum Step {
         y: f32,
         n: usize,
     },
-    /// A menu item that asks for a file, and the file.
+    /// A menu item, and the file it asks for if it does.
     Menu {
         item: String,
+        #[serde(default)]
         path: PathBuf,
     },
     /// As though Muse had said it, by the name 1.6.0 gives it.
@@ -118,6 +120,16 @@ struct Counted {
     status: String,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Offered {
+    version: String,
+    notes: String,
+    pkg_url: String,
+    size: u64,
+    filename: String,
+}
+
 fn event(channel: &str, value: serde_json::Value) -> Result<Event> {
     let work = |value| {
         let Counted {
@@ -136,6 +148,22 @@ fn event(channel: &str, value: serde_json::Value) -> Result<Event> {
         "sync:summary" => Event::Synced(serde_json::from_value(value)?),
         "autotag:progress" => Event::Tagging(work(value)?),
         "embedding:progress" => Event::Indexing(work(value)?),
+        "update:available" => {
+            let Offered {
+                version,
+                notes,
+                pkg_url: address,
+                size,
+                filename,
+            } = serde_json::from_value(value)?;
+            Event::Update(Update {
+                version,
+                notes,
+                address,
+                size,
+                filename,
+            })
+        }
         "files-imported" => Event::LibraryChanged,
         other => bail!("nothing here says {other}"),
     })
@@ -379,13 +407,22 @@ impl Driver {
                 self.send(PlatformInput::MouseDown(press), cx)?;
             }
             Step::Menu { item, path } => {
-                self.window.update(cx, |shell, _, cx| {
-                    shell.bundles.update(cx, |bundles, cx| match item.as_str() {
-                        "Export Library…" => bundles.export(path, cx),
-                        "Import Library…" => bundles.import(path, cx),
+                self.window
+                    .update(cx, |shell, window, cx| match item.as_str() {
+                        "Export Library…" => {
+                            shell.bundles.update(cx, |b, cx| b.export(path, cx));
+                        }
+                        "Import Library…" => {
+                            shell.bundles.update(cx, |b, cx| b.import(path, cx));
+                        }
+                        "Update AI Model…" => shell.models.update(cx, |m, cx| m.open(cx)),
+                        "Check for Updates…" => shell.updating.update(cx, |u, cx| u.check(cx)),
+                        "Install Browser Extension…" => {
+                            let muse = shell.store().read(cx).muse.clone();
+                            crate::extension::offer(&muse, window, cx);
+                        }
                         other => log::error!("no menu item called {other}"),
-                    })
-                })?;
+                    })?;
                 self.frame(cx)?;
             }
             Step::Tell { channel, value } => {

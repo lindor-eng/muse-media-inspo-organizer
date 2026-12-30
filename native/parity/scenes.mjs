@@ -25,7 +25,22 @@ const beside = (x, y) => click(x, y).map((step) => ({ old: step, new: { ...step,
 /** Nothing there to be hovered. */
 const away = [{ do: 'move', x: 700, y: 20 }, wait(300)];
 const start = [wait(1500), ...away];
-const [settings, board, more] = [[186, 24], [100, 213], [213, 213]];
+const [settings, board, more, plus] = [[186, 24], [100, 213], [213, 213], [210, 183]];
+const release = `## ⚠️ Install this one by hand
+
+Your Mac needs to be told about the new certificate, just this once. After that they install themselves.
+
+## What's new
+
+**Syncing between Macs.** Your library, on every Mac you have.
+
+- **Pairing with a code** (six digits), which both show
+- **Settings** has a window of its own
+- **Shortcuts** for the keyboard, with \`+\` and \`-\`
+- **Faster scrolling** in a library of many thousands of pictures, without anything to wait for
+- **Better captions** for videos
+
+Install: open the .pkg and follow along.`;
 
 export const scenes = [
   { name: 'main', steps: [...start, shot('main'), { do: 'scroll', x: 700, y: 400, by: 700 }, wait(600), shot('scrolled'), { do: 'scroll', x: 700, y: 400, by: 9000 }, wait(600), shot('bottom')] },
@@ -112,6 +127,35 @@ export const scenes = [
     { old: { do: 'menu', item: 'Import Library…', path: '$MADE/old.muse' }, new: { do: 'menu', item: 'Import Library…', path: '$MADE/old.muse' } }, wait(2000), shot('duplicate'),
     ...click(900, 700), wait(300), shot('import-cancelled'), { do: 'menu', item: 'Import Library…', path: '$MADE/old.muse' }, wait(2000),
     ...click(920, 677), wait(700), ...click(450, 632), wait(300), shot('duplicate-rest'), ...click(810, 677), wait(2500), shot('import-done'),
+  ] },
+  { name: 'setup-failed', setup: true, steps: [wait(1500), shot('engine-down'), ...click(700, 480), wait(700), shot('engine-down-again'), { old: { do: 'move', x: 700, y: 567 }, new: { do: 'move', x: 700, y: 559 } }, wait(300), ...click(700, 563), ...away, shot('without-ai')] },
+  { name: 'setup', ai: true, setup: true, steps: [
+    wait(1500), shot('needs-models'), { world: { pull: null } }, ...click(700, 465), wait(900), shot('getting-models'), { world: { pull: 'done' } }, wait(500), shot('models-ready'), wait(1700), ...away, shot('set-up'),
+  ] },
+  { name: 'model', ai: true, steps: [
+    ...start, { world: { pull: 'refused', models: [] } }, { do: 'menu', item: 'Update AI Model…' }, wait(900), shot('model-failed'),
+    { world: { pull: null } }, ...click(700, 505), wait(700), shot('model-downloading'), { world: { pull: 'done' } }, wait(700), ...away, shot('model-confirm'), key('escape'), wait(200), ...click(700, 570), wait(400), ...away, shot('model-closed'),
+    { world: { models: ['qwen3-vl:8b-instruct', 'nomic-embed-text:latest'] } }, { do: 'menu', item: 'Update AI Model…' }, wait(700), ...click(700, 523), wait(500), shot('model-started'), wait(12000), ...away, shot('model-finished'),
+  ] },
+  { name: 'updates', steps: [
+    ...start, { world: { release: null } }, { do: 'menu', item: 'Check for Updates…' }, wait(500), shot('checking'), { world: { release: { tag_name: 'v1.0' } } }, wait(700), shot('up-to-date'), ...click(700, 490), wait(300),
+    { world: { release: 500 } }, { do: 'menu', item: 'Check for Updates…' }, wait(700), shot('check-failed'),
+    { world: { release: { tag_name: 'v9.1.0', body: release }, packageEnds: null } }, ...click(700, 500), wait(700), ...away, shot('update'),
+    ...click(560, 535), wait(500), ...away, shot('update-notes'), { do: 'scroll', x: 700, y: 500, by: 120 }, wait(300), shot('update-notes-end'), ...click(560, 435), wait(500),
+    ...click(700, 583), wait(900), ...away, shot('update-downloading'), { world: { packageEnds: 'cut' } }, wait(500), shot('update-cut'),
+    { world: { packageEnds: 'whole' } }, ...click(700, 505), wait(1200), shot('installing'), wait(1800), ...away, shot('install-failed'),
+    { do: 'tell', channel: 'update:available', value: { version: '9.2', currentVersion: '1.6.0', notes: '', pkgUrl: 'x', size: 0, filename: 'x.pkg' } }, wait(300), ...click(700, 530), wait(300),
+    { do: 'tell', channel: 'update:available', value: { version: '9.2', currentVersion: '1.6.0', notes: '', pkgUrl: 'x', size: 0, filename: 'x.pkg' } }, wait(300), ...away, shot('update-bare'),
+  ] },
+  { name: 'new-board', ai: true, steps: [
+    ...start, ...click(...plus), wait(400), ...away, shot('board-form'), text('neon night posters'), wait(300), shot('board-typed'), { do: 'move', x: 480, y: 590 }, wait(300), shot('board-number'),
+    ...click(480, 590), key('up'), key('up'), key('down'), wait(200), ...away, shot('board-counted'),
+    ...click(820, 256), wait(400), ...away, shot('board-empty'), text('Quite new'), key('enter'), wait(700), shot('board-made'), key('escape'), wait(300), ...away, shot('board-in-list'),
+    ...click(...plus), wait(300), text('neon night posters'), ...click(860, 642), wait(2500), shot('board-found'), ...click(892, 491), wait(700), ...away, shot('board-opened'),
+  ] },
+  { name: 'no-board', steps: [
+    ...start, ...click(...plus), wait(300), text('neon night posters'), ...click(445, 484), ...click(445, 484), ...click(445, 484), wait(100), ...click(860, 642), wait(900), shot('board-none'), ...click(892, 476), wait(300), ...away, shot('board-again'),
+    ...click(1300, 700), wait(300), ...away, shot('board-left'),
   ] },
   { name: 'no-ai', steps: [...start, ...click(680, 150), wait(1000), ...away, shot('no-ai')] },
   { name: 'details', steps: [

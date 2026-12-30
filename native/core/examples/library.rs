@@ -524,6 +524,10 @@ impl Rust {
                 }))
             }
             "update:isNewer" => give(updates::is_newer(id, second.as_str().unwrap_or_default())),
+            "update:summarize" => {
+                let found = muse_core::release_notes::summarize(id);
+                Ok(json!({ "warning": found.warning, "items": found.items, "more": found.more }))
+            }
             "update:download" => {
                 let mut said = Vec::new();
                 let update = Update {

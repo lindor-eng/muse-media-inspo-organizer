@@ -96,7 +96,6 @@ pub fn setup(cx: &mut App) {
     in_front::<FullScreen>(cx, |_, window, _| window.toggle_fullscreen());
     in_front::<Minimize>(cx, |_, window, _| window.minimize_window());
     in_front::<Zoom>(cx, |_, window, _| window.zoom_window());
-    // The dialogs these open aren't here yet.
     in_front::<ExportLibrary>(cx, |shell, _, cx| {
         shell
             .bundles
@@ -107,9 +106,16 @@ pub fn setup(cx: &mut App) {
             .bundles
             .update(cx, |bundles, cx| bundles.choose_import(cx))
     });
-    in_front::<InstallExtension>(cx, |_, _, _| {});
-    in_front::<UpdateModel>(cx, |_, _, _| {});
-    in_front::<CheckForUpdates>(cx, |_, _, _| {});
+    in_front::<InstallExtension>(cx, |shell, window, cx| {
+        let muse = shell.store.read(cx).muse.clone();
+        crate::extension::offer(&muse, window, cx);
+    });
+    in_front::<UpdateModel>(cx, |shell, _, cx| {
+        shell.models.update(cx, |models, cx| models.open(cx))
+    });
+    in_front::<CheckForUpdates>(cx, |shell, _, cx| {
+        shell.updating.update(cx, |updating, cx| updating.check(cx))
+    });
 
     let menu = |name: &'static str, items: Vec<MenuItem>| Menu::new(name).items(items);
     let line = MenuItem::separator;

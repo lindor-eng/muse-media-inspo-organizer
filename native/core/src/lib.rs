@@ -17,6 +17,7 @@ pub mod phash;
 pub mod pictures;
 pub mod preferences;
 pub mod queue;
+pub mod release_notes;
 pub mod scan;
 pub mod sync;
 mod time;

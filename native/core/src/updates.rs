@@ -44,7 +44,8 @@ pub fn check(releases: &str, current: &str) -> Result<Option<Update>> {
     let mut response = agent()
         .get(releases)
         .header("accept", "application/vnd.github+json")
-        .call()?;
+        .call()
+        .context("GitHub couldn't be reached")?;
     let status = response.status().as_u16();
     // Nothing has been released.
     if status == 404 {
