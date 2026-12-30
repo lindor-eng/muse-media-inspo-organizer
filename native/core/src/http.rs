@@ -287,7 +287,7 @@ fn converse(shared: &Shared, stream: &TcpStream) -> anyhow::Result<()> {
         let head = match read_head(&mut reader)? {
             Head::Is(head) => head,
             Head::End => return Ok(()),
-            Head::TooLong => return write(stream, Response::new(431), false, false),
+            Head::TooLong => return refuse(stream, reader, 431),
         };
         let Some(Parsed {
             method,
@@ -296,7 +296,7 @@ fn converse(shared: &Shared, stream: &TcpStream) -> anyhow::Result<()> {
             old,
         }) = parse(&head)
         else {
-            return write(stream, Response::new(400), false, false);
+            return refuse(stream, reader, 400);
         };
         let find = |name: &str| {
             let mut found = headers.iter().filter(|(n, _)| n == name);
@@ -321,7 +321,7 @@ fn converse(shared: &Shared, stream: &TcpStream) -> anyhow::Result<()> {
             _ => None,
         };
         let Some(body) = body else {
-            return write(stream, Response::new(400), false, false);
+            return refuse(stream, reader, 400);
         };
         let connection = find("connection").0.unwrap_or_default().to_lowercase();
         let more = if old {
@@ -345,11 +345,7 @@ fn converse(shared: &Shared, stream: &TcpStream) -> anyhow::Result<()> {
         let more = more && !(old && matches!(response.content, Content::Stream(_)));
         write_to(stream, response, more, only_head, old)?;
         if !more {
-            // What's still arriving has to be taken, or closing discards the answer too.
-            stream.shutdown(Shutdown::Write)?;
-            stream.set_read_timeout(Some(Duration::from_secs(2)))?;
-            let _ = io::copy(&mut reader.take(64 * 1024 * 1024), &mut io::sink());
-            return Ok(());
+            return hang_up(stream, reader);
         }
     }
 }
@@ -406,13 +402,18 @@ fn parse(head: &[u8]) -> Option<Parsed> {
     })
 }
 
-fn write(
-    stream: &TcpStream,
-    response: Response,
-    more: bool,
-    only_head: bool,
-) -> anyhow::Result<()> {
-    write_to(stream, response, more, only_head, false)
+/// For what isn't a request.
+fn refuse(stream: &TcpStream, rest: BufReader<TcpStream>, status: u16) -> anyhow::Result<()> {
+    write_to(stream, Response::new(status), false, false, false)?;
+    hang_up(stream, rest)
+}
+
+/// What's still arriving has to be taken, or closing discards the answer too.
+fn hang_up(stream: &TcpStream, rest: BufReader<TcpStream>) -> anyhow::Result<()> {
+    stream.shutdown(Shutdown::Write)?;
+    stream.set_read_timeout(Some(Duration::from_secs(2)))?;
+    let _ = io::copy(&mut rest.take(64 * 1024 * 1024), &mut io::sink());
+    Ok(())
 }
 
 fn write_to(
