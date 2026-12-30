@@ -4,6 +4,8 @@
 
 mod assets;
 mod choices;
+#[cfg(target_os = "macos")]
+mod clip_mac;
 mod details;
 #[cfg(feature = "driver")]
 mod driver;
@@ -11,6 +13,7 @@ mod focus;
 mod grid;
 mod input;
 mod menus;
+mod moving;
 mod palette;
 mod parts;
 mod pictures;
@@ -22,6 +25,7 @@ mod store;
 mod syncing;
 mod theme;
 mod toasts;
+mod video;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -131,7 +135,8 @@ fn open_window(cx: &mut App) {
         return;
     }
     cx.global_mut::<Open>().opening = true;
-    let shown = !driven();
+    // `show` is for what only the screen puts together, such as a video under its controls.
+    let shown = !driven() || env::var_os("MUSE_DRIVE").is_some_and(|how| how == "show");
     let bounds = Bounds::centered(None, platform::within(size(px(1400.), px(900.))), cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -140,7 +145,7 @@ fn open_window(cx: &mut App) {
             title: Some("Muse".into()),
             ..Default::default()
         }),
-        focus: shown,
+        focus: !driven(),
         show: shown,
         ..Default::default()
     };

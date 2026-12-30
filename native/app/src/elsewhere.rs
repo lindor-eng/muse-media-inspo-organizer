@@ -40,3 +40,33 @@ pub fn choose(
 pub fn short_date(sqlite: &str) -> String {
     sqlite.chars().take(10).collect()
 }
+
+/// Videos show their still until step 6.
+pub struct Clip;
+
+impl Clip {
+    pub fn new(_: &std::path::Path, _: &mut Window, _: &mut App) -> anyhow::Result<Self> {
+        anyhow::bail!("videos don't play here yet")
+    }
+    pub fn view(&self) -> gpui::AnyElement {
+        gpui::IntoElement::into_any_element(gpui::Empty)
+    }
+    pub fn set_behind(&self, _: gpui::Hsla, _: &mut App) {}
+    pub fn showing(&self) -> bool {
+        false
+    }
+    pub fn failed(&self) -> bool {
+        true
+    }
+    pub fn position(&self) -> f64 {
+        0.
+    }
+    pub fn length(&self) -> Option<f64> {
+        None
+    }
+    pub fn seek(&self, _: f64, _: bool) {}
+    pub fn set_playing(&self, _: bool) {}
+    pub fn set_sound(&self, _: f32, _: bool) {}
+}
+
+pub fn hide_mouse() {}

@@ -75,6 +75,29 @@ static ENCODED: LazyLock<Vec<u8>> = LazyLock::new(|| {
         .collect()
 });
 
+/// Red, green, blue and alpha in sRGB as [`for_window`] has them.
+pub fn window_colors(rgba: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(rgba.len());
+    let mut last = ([0u8; 3], [0u8; 3]);
+    for p in rgba.as_chunks::<4>().0 {
+        let rgb = [p[0], p[1], p[2]];
+        if rgb != last.0 {
+            last = (rgb, widened(rgb));
+        }
+        let [r, g, b] = last.1;
+        out.extend([b, g, r, p[3]]);
+    }
+    out
+}
+
+fn widened([r, g, b]: [u8; 3]) -> [u8; 3] {
+    if r == g && g == b {
+        return [r, g, b];
+    }
+    let linear = [r, g, b].map(|v| LINEAR[v as usize]);
+    to_p3(linear).map(|v| ENCODED[(v.clamp(0., 1.) * 4095.).round() as usize])
+}
+
 /// The blue, green, red and alpha GPUI takes, in the window's Display P3.
 fn for_window(pixels: &Pixels) -> Vec<u8> {
     let mut out = Vec::with_capacity(pixels.width * pixels.height * 4);
@@ -88,13 +111,7 @@ fn for_window(pixels: &Pixels) -> Vec<u8> {
             [] => unreachable!("chunks aren't empty"),
         };
         if rgb != last.0 {
-            let [r, g, b] = rgb;
-            let wide = if pixels.wide || (r == g && g == b) {
-                rgb
-            } else {
-                let linear = [r, g, b].map(|v| LINEAR[v as usize]);
-                to_p3(linear).map(|v| ENCODED[(v.clamp(0., 1.) * 4095.).round() as usize])
-            };
+            let wide = if pixels.wide { rgb } else { widened(rgb) };
             last = (rgb, wide);
         }
         let [r, g, b] = last.1;
@@ -104,11 +121,14 @@ fn for_window(pixels: &Pixels) -> Vec<u8> {
 }
 
 pub fn decode(wanted: &Wanted) -> anyhow::Result<Arc<RenderImage>> {
-    let resize = wanted.within.map(|(width, height)| Resize {
+    // Drawings are as sharp as they're asked to be, and a browser always asks.
+    let drawing = (wanted.path.extension()).is_some_and(|end| end.eq_ignore_ascii_case("svg"));
+    let within = wanted.within.or(drawing.then_some((1600, 1600)));
+    let resize = within.map(|(width, height)| Resize {
         width: width as i32,
         height: height as i32,
         fit: Fit::Inside,
-        only_shrink: true,
+        only_shrink: !drawing,
     });
     let pixels = pictures::pixels(
         Source::File(&wanted.path),

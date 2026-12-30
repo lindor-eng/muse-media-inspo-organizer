@@ -105,6 +105,11 @@ impl Shell {
     fn key(&mut self, event: &KeystrokeEvent, window: &mut Window, cx: &mut Context<Self>) {
         let pressed = &event.keystroke;
         if pressed.key == "escape" {
+            // Only that, as the browser kept this one to itself.
+            if self.open.update(cx, |open, cx| open.leave_full(window, cx)) {
+                cx.stop_propagation();
+                return;
+            }
             self.store.update(cx, |store, _| store.incoming = false);
             self.grid.update(cx, |grid, cx| grid.escape(cx));
             self.open.update(cx, |open, cx| open.close(cx));
@@ -117,7 +122,11 @@ impl Shell {
         if by != 0 && self.store.read(cx).open.is_some() && !Self::typing(window) {
             // Not for the zoom slider, if that has the keyboard.
             cx.stop_propagation();
-            self.open.update(cx, |open, cx| open.step(by, cx));
+            self.open.update(cx, |open, cx| {
+                if !open.nudge(by, window, cx) {
+                    open.step(by, cx);
+                }
+            });
             return;
         }
         let held = pressed.modifiers;

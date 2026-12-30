@@ -16,19 +16,22 @@ use objc2::{
     AnyThread as _, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
 };
 use objc2_app_kit::{
-    NSApplication, NSAutoresizingMaskOptions, NSDragOperation, NSDraggingContext,
+    NSApplication, NSAutoresizingMaskOptions, NSCursor, NSDragOperation, NSDraggingContext,
     NSDraggingDestination, NSDraggingInfo, NSDraggingItem, NSDraggingSession, NSDraggingSource,
     NSEvent, NSFont, NSImage, NSMenu, NSMenuItem, NSPasteboard, NSPasteboardTypeFileURL,
     NSPasteboardTypeHTML, NSPasteboardTypePNG, NSPasteboardTypeString, NSPasteboardTypeTIFF,
     NSPasteboardTypeURL, NSPasteboardWriting, NSView, NSWindow, NSWindowStyleMask,
 };
+use objc2_core_media::kCMVideoCodecType_VP9;
 use objc2_foundation::{
-    NSArray, NSCalendar, NSData, NSDateComponents, NSDateFormatter, NSLocale, NSPoint, NSRect,
-    NSRunLoop, NSSize, NSString, NSURL, NSUserDefaults,
+    NSArray, NSBundle, NSCalendar, NSData, NSDateComponents, NSDateFormatter, NSLocale, NSPoint,
+    NSRect, NSRunLoop, NSSize, NSString, NSURL, NSUserDefaults,
 };
+use objc2_video_toolbox::VTRegisterSupplementalVideoDecoderIfAvailable;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use super::{Drag, Dropped, Web};
+pub use crate::clip_mac::Clip;
 use crate::store::Store;
 
 // MARK: - Drags over the window
@@ -424,7 +427,20 @@ pub fn choose(
 
 // MARK: - Odds and ends
 
-/// "12/30/2026", as the computer's region has it, from how the library saves a time. 1.6.0 took those
+/// The language 1.6.0 came up in, of those Chromium speaks, whose dates and times it then used. The
+/// computer's region has no say: in Canada that's American English.
+fn language() -> Retained<NSLocale> {
+    const SPOKEN: &str = "af am ar bg bn ca cs da de el en_GB en es_419 es et fa fi fil fr gu he hi \
+        hr hu id it ja kn ko lt lv ml mr ms nb nl pl pt_BR pt_PT ro ru sk sl sr sv sw ta te th tr uk \
+        ur vi zh_CN zh_TW";
+    let spoken: Vec<_> = SPOKEN.split_whitespace().map(NSString::from_str).collect();
+    let best = NSBundle::preferredLocalizationsFromArray(&NSArray::from_retained_slice(&spoken));
+    let best = best.firstObject().map(|best| best.to_string());
+    let best = best.filter(|best| best != "en").unwrap_or("en_US".into());
+    NSLocale::localeWithLocaleIdentifier(&NSString::from_str(&best))
+}
+
+/// "12/30/2026", as that language has it, from how the library saves a time. 1.6.0 took those
 /// for local times, so it's the day as written.
 pub fn short_date(saved: &str) -> String {
     let mut parts = saved
@@ -445,13 +461,7 @@ pub fn short_date(saved: &str) -> String {
         return "Invalid Date".into();
     };
     let format = NSDateFormatter::new();
-    // The region's own way, whatever has been changed about it in System Settings, as in 1.6.0.
-    let region = NSLocale::currentLocale().localeIdentifier();
-    let region = region.to_string();
-    let region = region.split('@').next().unwrap_or_default();
-    format.setLocale(Some(&NSLocale::localeWithLocaleIdentifier(
-        &NSString::from_str(region),
-    )));
+    format.setLocale(Some(&language()));
     format.setLocalizedDateFormatFromTemplate(&NSString::from_str("yMd"));
     format.stringFromDate(&date).to_string()
 }
@@ -461,6 +471,9 @@ pub fn short_date(saved: &str) -> String {
 pub fn prepare() {
     let settings = NSUserDefaults::standardUserDefaults();
     settings.setInteger_forKey(0, &NSString::from_str("AppleFontSmoothing"));
+    // The Mac can play these, but only does if asked.
+    // SAFETY: it takes a number and gives nothing back.
+    unsafe { VTRegisterSupplementalVideoDecoderIfAvailable(kCMVideoCodecType_VP9) };
 }
 
 /// How big a window's contents are when the whole window is `outside`.
@@ -549,4 +562,9 @@ mod tests {
             (vec![url.to_string()], Some("<img>"))
         );
     }
+}
+
+/// Until it next moves.
+pub fn hide_mouse() {
+    NSCursor::setHiddenUntilMouseMoves(true);
 }

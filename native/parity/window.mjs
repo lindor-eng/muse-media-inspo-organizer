@@ -125,11 +125,12 @@ const openNew = (dir, ai) => open(path.join(native, 'target/release/muse'), [], 
 /** How often something was written, which depends on what else was going on. */
 const settled = (d) => ({ ...withoutOurs(d), rows: { ...withoutOurs(d).rows, sync_rows: d.rows.sync_rows.map((r) => ({ ...r, seq: 0 })), sync_state: [] } });
 
-/** Side by side, with how much of the picture differs by enough to see. */
+/** Side by side, but for where a video plays, which only the screen puts together, with how much of the picture differs by enough to see. */
 async function compare(name, a, b) {
   const { width, height } = await sharp(a).metadata();
   const raw = async (file) => sharp(file).resize(width, height, { fit: 'fill' }).removeAlpha().raw().toBuffer();
-  const [x, y] = await Promise.all([raw(a), raw(b)]);
+  const whole = await sharp(a).composite([{ input: await sharp(b).resize(width, height, { fit: 'fill' }).png().toBuffer() }]).png().toBuffer();
+  const [x, y] = await Promise.all([raw(a), raw(whole)]);
   const diff = Buffer.alloc(width * height * 3);
   let far = 0;
   for (let i = 0; i < x.length; i += 3) {
@@ -147,7 +148,7 @@ async function compare(name, a, b) {
 async function play(scene, library) {
   const [dirA, dirB] = ['old', 'new'].map((side) => copy(library.dir, `${scene.name}-${side}`));
   const sides = [openOld(dirA, scene.ai), openNew(dirB, scene.ai)];
-  const steps = JSON.parse(JSON.stringify(scene.steps).replaceAll('$PICTURES', pictures).replaceAll('$WEB', web));
+  const steps = JSON.parse(JSON.stringify(scene.steps).replaceAll('$PICTURES', pictures).replaceAll('$WEB', web).replaceAll('$MADE', made));
   try {
     const [a, b] = await Promise.all(sides.map((s) => s.ready));
     if (JSON.stringify(a.ready) !== JSON.stringify(b.ready)) said(`  the windows are ${a.ready} and ${b.ready}`);
@@ -171,6 +172,11 @@ async function play(scene, library) {
   if (scene.keep) for (const [side, d] of [['old', a], ['new', b]]) fs.writeFileSync(path.join(out, `${scene.name}.${side}.json`), JSON.stringify(d, null, 1));
   report(`${scene.name}: library`, settled(a), settled(b), library.known);
 }
+
+/** A few kinds of file the pictures given may not have. */
+const made = path.join(work, 'made');
+fs.mkdirSync(made);
+fs.writeFileSync(path.join(made, 'drawing.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect width="24" height="24" fill="#fde68a"/><circle cx="12" cy="12" r="9" fill="none" stroke="#1d4ed8" stroke-width="1.5"/><path d="M7 14l5-7 5 7z" fill="#be185d"/></svg>');
 
 /** The first picture, as though from a site. */
 const site = http.createServer((_, res) => {

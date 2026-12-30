@@ -3,20 +3,24 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use futures::StreamExt as _;
 use gpui::{
     AnyElement, Bounds, Context, CursorStyle, Entity, MouseButton, ObjectFit, Pixels, Point,
-    RenderImage, ScrollEvent, Subscription, Task, Window, div, img, point, prelude::*, px, size,
+    RenderImage, ScrollEvent, Subscription, Task, Window, anchored, deferred, div, img, point,
+    prelude::*, px, size,
 };
 use muse_core::db::images::Image;
 use muse_core::media;
 
 use crate::details;
 use crate::grid::picture_of;
+use crate::moving;
 use crate::parts::{self, slider, while_held};
 use crate::pictures::{Picture, Pictures, Wanted};
 use crate::similar::Strip;
 use crate::store::Store;
 use crate::theme::*;
+use crate::video::Player;
 
 const TRAVEL: Duration = Duration::from_millis(350);
 const FADE: Duration = Duration::from_millis(200);
@@ -48,6 +52,9 @@ pub struct Focus {
     last: Option<(String, Arc<RenderImage>)>,
     copied: Task<()>,
     just_copied: bool,
+    /// The frame an animated picture is at, and what's playing it. A still keeps the `None`.
+    moving: Option<(String, Option<Arc<RenderImage>>, Task<()>)>,
+    player: Option<(String, Entity<Player>)>,
     _watch: Subscription,
 }
 
@@ -83,6 +90,8 @@ impl Focus {
             last: None,
             copied: Task::ready(()),
             just_copied: false,
+            moving: None,
+            player: None,
         }
     }
 
@@ -108,6 +117,101 @@ impl Focus {
             _ => {}
         }
         cx.notify();
+    }
+
+    /// Leaves a full-screen video for the window. Whether there was one.
+    pub fn leave_full(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let player = self.player.as_ref().map(|(_, player)| player.clone());
+        player.is_some_and(|player| player.update(cx, |player, cx| player.leave_full(window, cx)))
+    }
+
+    /// ← → for a video whose time was dragged last.
+    pub fn nudge(&mut self, by: isize, window: &Window, cx: &mut Context<Self>) -> bool {
+        let player = self.player.as_ref().map(|(_, player)| player.clone());
+        player.is_some_and(|player| player.update(cx, |player, cx| player.nudge(by, window, cx)))
+    }
+
+    /// The video, starting it if it's not this one that's playing.
+    fn play(
+        &mut self,
+        image: &Image,
+        still: Option<Arc<RenderImage>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<Player> {
+        if self.player.as_ref().is_none_or(|(id, _)| *id != image.id) {
+            self.stop_playing(window, cx);
+            let path = std::path::PathBuf::from(&image.original_path);
+            let player = cx.new(|cx| Player::new(&path, window, cx));
+            self.player = Some((image.id.clone(), player));
+        }
+        let (_, player) = self.player.as_ref().expect("just made");
+        player.update(cx, |player, _| player.set_still(still));
+        player.clone()
+    }
+
+    fn stop_playing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_full(window, cx);
+        self.player = None;
+    }
+
+    /// The frame to show now, starting an animation that isn't playing yet.
+    fn frame(
+        &mut self,
+        image: &Image,
+        within: (u32, u32),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Arc<RenderImage>> {
+        if let Some((id, frame, _)) = &self.moving
+            && *id == image.id
+        {
+            return frame.clone();
+        }
+        self.stop_moving(window);
+        let kind = image.file_type.clone().unwrap_or_default().to_lowercase();
+        if !moving::may_move(&kind) {
+            return None;
+        }
+        let (say, mut frames) = futures::channel::mpsc::channel(moving::AHEAD);
+        let path = std::path::PathBuf::from(&image.original_path);
+        std::thread::spawn(move || {
+            if let Err(e) = moving::play(&path, &kind, within, say) {
+                log::warn!("couldn't play {}: {e:#}", path.display());
+            }
+        });
+        let task = cx.spawn_in(window, async move |this, cx| {
+            let mut due = Instant::now();
+            while let Some((frame, stays)) = frames.next().await {
+                let now = Instant::now();
+                if due > now {
+                    cx.background_executor().timer(due - now).await;
+                } else {
+                    // Behind, by the time it took to read. It doesn't hurry to make up for it.
+                    due = now;
+                }
+                due += stays;
+                let shown = this.update_in(cx, |this, window, cx| {
+                    if let Some((_, showing, _)) = &mut this.moving
+                        && let Some(old) = showing.replace(frame)
+                    {
+                        window.drop_image(old).ok();
+                    }
+                    cx.notify();
+                });
+                if shown.is_err() {
+                    return;
+                }
+            }
+        });
+        self.moving = Some((image.id.clone(), None, task));
+        None
+    }
+
+    fn stop_moving(&mut self, window: &mut Window) {
+        if let Some((_, Some(frame), _)) = self.moving.take() {
+            window.drop_image(frame).ok();
+        }
     }
 
     fn stop_zooming(&mut self) {
@@ -332,6 +436,8 @@ impl Render for Focus {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let store = self.store.read(cx);
         let Some(shown) = store.shown.clone().filter(|_| self.phase != Phase::Shut) else {
+            self.stop_playing(window, cx);
+            self.stop_moving(window);
             return div().absolute();
         };
         let (from, choices) = (store.opened_from, store.choices.clone());
@@ -415,10 +521,37 @@ impl Render for Focus {
                 (Bounds { origin, size: wide }, 1.)
             }
         };
-        let picture = self.picture(&image, target.size, window, cx);
+        let mut picture = self.picture(&image, target.size, window, cx);
+        let dots = |length: Pixels| (f32::from(length) * window.scale_factor()).ceil() as u32;
+        let within = (dots(target.size.width), dots(target.size.height));
+        if let Some(frame) = self.frame(&image, within, window, cx) {
+            picture = Some(frame);
+        }
         let radius = at(8.) * (place.size.width / target.size.width);
 
         let resting = self.phase == Phase::Open;
+        let playing = if resting && is_video(&image) {
+            Some(self.play(&image, picture.clone(), window, cx))
+        } else {
+            self.stop_playing(window, cx);
+            None
+        };
+        let full = playing
+            .clone()
+            .filter(|player| player.read(cx).full())
+            .map(|player| {
+                deferred(
+                    anchored().position(Point::default()).child(
+                        div()
+                            .w(whole.width)
+                            .h(whole.height)
+                            .bg(gpui::black())
+                            .occlude()
+                            .child(player),
+                    ),
+                )
+                .with_priority(100)
+            });
         let id = image.id.clone();
         let held = self.store.clone();
         let canvas_origin = if resting {
@@ -435,12 +568,15 @@ impl Render for Focus {
                 .w(place.size.width)
                 .h(place.size.height)
                 .opacity(opacity)
-                .child(
-                    img(picture)
+                .child(match &playing {
+                    Some(_) if full.is_some() => gpui::Empty.into_any_element(),
+                    Some(player) => player.clone().into_any_element(),
+                    None => img(picture)
                         .size_full()
                         .rounded(radius)
-                        .object_fit(ObjectFit::Contain),
-                )
+                        .object_fit(ObjectFit::Contain)
+                        .into_any_element(),
+                })
                 .when(resting && !zoomed && !is_video(&image), |picture| {
                     picture.on_drag((), move |_, _, window, cx| {
                         crate::platform::drag_out(&held, id.clone(), vec![id.clone()], window, cx);
@@ -549,6 +685,7 @@ impl Render for Focus {
             .child(canvas)
             .child(footer)
             .children(moving_picture)
+            .children(full)
             .when(self.just_copied, |main| {
                 main.child(
                     div()

@@ -31,23 +31,23 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 
 ## 2. Library and database (`main/database/`)
 
-- [~] **DB-01** Opens a 1.6.0 library in place: WAL, foreign keys, 5 s busy timeout, sqlite-vec. A library 2.0 has written opens in 1.6.0. T C
+- [x] **DB-01** Opens a 1.6.0 library in place: WAL, foreign keys, 5 s busy timeout, sqlite-vec. A library 2.0 has written opens in 1.6.0. T C
 - [~] **DB-02** A new library has the same tables, indexes, triggers and virtual tables as one made by 1.6.0, unused ones included (`smart_folders`, `ai_queue`, `images_fts`). C
 - [~] **DB-03** Libraries from older versions get the same added columns, embedding-table size check and orphaned-embedding sweep. T
-- [~] **DB-04** `getFolders`, `createFolder`, `updateFolder`, `deleteFolder`: order, defaults, and what happens to a deleted board's images and sub-boards. C
-- [~] **DB-05** `queryImages`: All, Untagged, board, tag and Trash filters, order, limit and offset (limit ≤ 0 means all), totals. C
-- [~] **DB-06** `getImage`, `updateImage`, `trashImage`, `restoreImage`, `restoreAllTrashed`, `deleteImage`, `emptyTrash`, `getImageCounts`. Deleting removes the embedding too and leaves the files. C
-- [~] **DB-07** `getTags`, `createTag`, `deleteTag`, `addTagToImage`, `removeTagFromImage`, `getTagsForImage`: counts, order, case handling. C
-- [~] **DB-08** `getColorsForImage` in stored order. C
+- [x] **DB-04** `getFolders`, `createFolder`, `updateFolder`, `deleteFolder`: order, defaults, and what happens to a deleted board's images and sub-boards. C
+- [x] **DB-05** `queryImages`: All, Untagged, board, tag and Trash filters, order, limit and offset (limit ≤ 0 means all), totals. C
+- [x] **DB-06** `getImage`, `updateImage`, `trashImage`, `restoreImage`, `restoreAllTrashed`, `deleteImage`, `emptyTrash`, `getImageCounts`. Deleting removes the embedding too and leaves the files. C
+- [x] **DB-07** `getTags`, `createTag`, `deleteTag`, `addTagToImage`, `removeTagFromImage`, `getTagsForImage`: counts, order, case handling. C
+- [x] **DB-08** `getColorsForImage` in stored order. C
 - [~] **DB-09** `getSimilarityPrefs`, `setSimilarityPrefs`: tiers, limits 4–48, default 14, older saved formats, partial saves. T
 - [~] **DB-10** `getPreferences`, `setPreferences`: `preferences.json` with the same defaults, repair of bad values, and write-then-rename. T
 
 ## 3. Import (`main/importer.ts`, `import-scan.ts`, `image-formats.ts`, `video.ts`)
 
 - [~] **IMP-01** Stills: jpg, jpeg, png, gif, webp, svg, tiff, tif, bmp. Video: mp4, mov, m4v. Same MIME table. T
-- [~] **IMP-02** Files are stored under their SHA-256, hashed and copied without loading them whole. Same names and rows as 1.6.0. C
+- [x] **IMP-02** Files are stored under their SHA-256, hashed and copied without loading them whole. Same names and rows as 1.6.0. C
 - [~] **IMP-03** A duplicate is skipped; one in the Trash is restored, and moved to the board it was dropped on. T
-- [~] **IMP-04** Thumbnails: 400 px WebP, same crop, quality and rotation. An image that can't be thumbnailed (SVG) still imports. C
+- [x] **IMP-04** Thumbnails: 400 px WebP, same crop, quality and rotation. An image that can't be thumbnailed (SVG) still imports. C
 - [~] **IMP-05** Folders and zips are walked and mirrored as boards, reusing boards with the same name whatever the case; empty new boards are removed. T C
 - [~] **IMP-06** Zips: nested zips, a single wrapping folder skipped, dotfiles and `__MACOSX` skipped, links skipped, 24 levels at most, no entry can escape the temporary folder. T
 - [~] **IMP-07** A dropped `.muse` goes to the library-import dialog, not the image importer (`onLibraryImportDropped`). T
@@ -85,9 +85,9 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 
 ## 6. Search, similar images and moodboards (`main/ai/natural-search.ts`, `prompt-color.ts`)
 
-- [~] **SEA-01** `searchByText`: same results, order and distances; trashed items never use up a place. C
-- [~] **SEA-02** `getSimilarImages`: same order and percentages for all four lenses. C
-- [~] **SEA-03** Colors refine: same set and order, including the palette fill-in for the open image. C
+- [x] **SEA-01** `searchByText`: same results, order and distances; trashed items never use up a place. C
+- [x] **SEA-02** `getSimilarImages`: same order and percentages for all four lenses. C
+- [x] **SEA-03** Colors refine: same set and order, including the palette fill-in for the open image. C
 - [~] **SEA-04** Fallback ranking when the vector search returns nothing, and for images with no embedding. C
 - [~] **SEA-05** `searchForMoodboard`: brief parsing, example captions, themes taking turns, exclusions, colour words, near-duplicate removal and board selection. Compared with the same recorded AI replies on both sides. C
 - [~] **SEA-06** High accuracy: at most 20 visual checks, a failed check keeps the image, replacements checked too. C
@@ -134,21 +134,21 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 
 ## 10. Main window (`renderer/App.tsx`, `R/layout/AppShell.tsx`)
 
-- [ ] **WIN-01** Sidebar, grid and details layout. S
+- [x] **WIN-01** Sidebar, grid and details layout. S
 - [ ] **WIN-02** Drop overlay: appears for files and browser drags, never for Muse's own; goes 180 ms after the drag stops, and on Esc, drop or losing focus. S H
 - [ ] **WIN-03** Dropping files, folders, zips and browser images imports into the open board (`setCurrentFolder`, `importFiles`, `getPathForFile`). H
 - [ ] **WIN-04** ⌘V outside a text field imports an image or address, with no board. H
 - [x] **WIN-05** + = − _ change thumbnail height by 24, not in a text field or the focus view. T
 - [x] **WIN-06** Import banner, held 5 s after finishing. S
-- [ ] **WIN-07** The grid, counts, boards and tags refresh after any import (`onFilesImported`). T
+- [x] **WIN-07** The grid, counts, boards and tags refresh after any import (`onFilesImported`). T
 - [ ] **WIN-08** `openFileDialog`: files and folders, several at once, same filter. H
 
 ## 11. Sidebar (`R/sidebar/Sidebar.tsx`)
 
-- [ ] **SID-01** User name as the title (`getLocalUsername`), "Muse" if there isn't one; gear with tooltip; help card with shortcuts. S
+- [x] **SID-01** User name as the title (`getLocalUsername`), "Muse" if there isn't one; gear with tooltip; help card with shortcuts. S
 - [x] **SID-02** All, Untagged and Trash with counts; selected and hover looks. S
 - [ ] **SID-03** Boards: nesting, arrows, indent, counts, + opens the board dialog. S
-- [ ] **SID-04** Tags: list, counts, selecting. S
+- [x] **SID-04** Tags: list, counts, selecting. S
 - [ ] **SID-05** Collapsing sections is remembered; rows cascade in when opened. S H
 - [x] **SID-06** Right-click a board: Rename, Delete. Inline rename: Enter or clicking away saves, Esc cancels. H
 - [ ] **SID-07** Drag boards to reorder among siblings, with rows sliding over 200 ms. H
@@ -160,13 +160,13 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 ## 12. Grid (`R/grid/ContentGrid.tsx`, `ImageCard.tsx`)
 
 - [x] **GRD-01** Rows laid out the same: height, gaps, widths, corners, hover details. S
-- [ ] **GRD-02** Height 96–360, default 192, slider step 4, remembered. S
-- [ ] **GRD-03** Video cards show the poster and length. S
+- [x] **GRD-02** Height 96–360, default 192, slider step 4, remembered. S
+- [x] **GRD-03** Video cards show the poster and length. S
 - [x] **GRD-04** Click opens; ⌘-click selects; holding ⌘ shows empty circles; Esc clears. H
 - [ ] **GRD-05** Right-click menu for one or many: Add Tag with suggestions and create, Move to Folder, Re-analyze, Move to Trash; in the Trash, Restore and Delete permanently. S H
 - [ ] **GRD-06** Dragging a card out gives files; dragging a selected card takes the selection. H
 - [x] **GRD-07** Search: Enter runs it, clearing reloads, with the same searching and no-result states. S H
-- [ ] **GRD-08** Headings, counts and empty states for every view. S
+- [x] **GRD-08** Headings, counts and empty states for every view. S
 - [ ] **GRD-09** Stays smooth at 10,000 items, better than 1.6.0's 52 fps. H
 
 ## 13. Focus view and details (`R/grid/ImageFocus.tsx`, `R/detail/`)
@@ -176,7 +176,7 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - [ ] **FOC-03** Zoom 1–5 by slider or wheel; drag pans when zoomed, drags the file out when not. H
 - [ ] **FOC-04** ⌘C copies, "Copied to clipboard" for 2 s. H
 - [ ] **FOC-05** Video: muted, playing, looping, with play, scrub, time, volume and full-screen controls. S H
-- [ ] **FOC-06** Animated GIF and WebP play. H
+- [x] **FOC-06** Animated GIF and WebP play. H
 - [ ] **FOC-07** Details: colours, title, alt text, tags with 8 suggestions, facts, Trash, Restore, Delete. S H
 - [x] **FOC-08** Similar strip: percentages, stacked back thumbnail, loading and empty messages, click to open. S
 - [ ] **FOC-09** Strip controls: lens, Colors, Max suggestions; remembered; opening them never resets the lens. S H
@@ -237,6 +237,7 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - **← → and ⌘C while typing in the details** move the cursor and copy the text. 1.6.0 goes to another picture, and
   copies the picture.
 - **Leaving a picture with its title half changed** forgets the change. 1.6.0 can save it on the next one opened.
+- **Esc after dragging a video's time line** closes the picture. In 1.6.0 it does nothing until something else is clicked.
 - **The empty board** stays centred while the import banner shows. 1.6.0 pushes it down and adds a scrollbar.
 
 - **A model download that fails part way.** 1.6.0 ignores what Ollama says about it and shows "done".

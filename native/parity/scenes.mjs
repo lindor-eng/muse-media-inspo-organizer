@@ -20,6 +20,8 @@ const syncing = (peer) => ({
   enabled: true, name: 'Desk Mac', deviceId: 'me', paired: true, listening: true, error: null, nearby: [], outgoingPair: null, incomingPair: null,
   peers: [{ deviceId: 'a', name: 'Studio Mac', online: true, status: 'idle', progress: null, sending: false, lastSyncedAt: 1767225600000, error: null, ...peer }],
 });
+/** 1.6.0's volume and full-screen buttons leave room for a ⋮ this doesn't have. */
+const beside = (x, y) => click(x, y).map((step) => ({ old: step, new: { ...step, x: x + 48 } }));
 /** Nothing there to be hovered. */
 const away = [{ do: 'move', x: 700, y: 20 }, wait(300)];
 const start = [wait(1500), ...away];
@@ -93,6 +95,17 @@ export const scenes = [
     { do: 'choose', x: 380, y: 745, n: 0 }, wait(1000), ...away, shot('strict'), { do: 'choose', x: 380, y: 745, n: 2 }, wait(1000), ...away, shot('narrow'),
     ...click(458, 746), wait(400), ...away, shot('suggestions'), ...click(700, 600), wait(300), ...away, shot('suggestions-gone'),
   ] },
+  { name: 'video', steps: [
+    ...start, ...click(400, 150), ...away, wait(700), shot('video-start'), wait(3000), shot('video-idle'),
+    { do: 'move', x: 600, y: 300 }, wait(600), shot('video'), ...away, shot('video-left'), wait(400),
+    ...click(600, 300), wait(500), shot('video-paused'), { do: 'move', x: 600, y: 604 }, wait(500), shot('video-timeline'),
+    ...click(800, 604), wait(700), shot('video-sought'), { do: 'move', x: 280, y: 578 }, wait(400), shot('video-play'),
+    ...beside(977, 578), wait(700), shot('video-sound'), ...beside(925, 578), wait(500), shot('video-quieter'), ...beside(910, 578), wait(500), shot('video-quiet'),
+    ...click(600, 300), wait(1000), key('space'), wait(500), key('up'), key('up'), wait(100), shot('video-space'), { old: { do: 'move', x: 977, y: 578 }, new: { do: 'move', x: 1025, y: 578 } }, wait(400), shot('video-up'),
+    { do: 'down', x: 700, y: 604 }, { do: 'move', x: 500, y: 500 }, wait(400), shot('video-scrubbing'), { do: 'up', x: 500, y: 500 }, wait(300), shot('video-scrubbed'),
+    key('right'), wait(800), shot('video-nudged'), ...click(600, 300), wait(300), key('escape'), wait(700), shot('video-closed'),
+  ] },
+  { name: 'drawing', steps: [...start, drop(700, 400, { files: ['$MADE/drawing.svg'] }), wait(1500), ...away, shot('drawing'), ...click(320, 150), wait(1200), ...away, shot('drawing-open')] },
   { name: 'no-ai', steps: [...start, ...click(680, 150), wait(1000), ...away, shot('no-ai')] },
   { name: 'details', steps: [
     ...start, ...click(680, 150), wait(1000), ...click(1200, 105), wait(300), ...away, shot('titling'), text(' more'), key('enter'), wait(500), shot('titled'),

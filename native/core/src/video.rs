@@ -239,6 +239,44 @@ pub fn poster(video: &Path, duration_ms: Option<i64>) -> Result<Poster> {
 }
 
 /// Frames from right through a video on one picture, for the AI to describe it by.
+/// A copy in a form any Mac plays, for one of the few that Chromium could and this one can't. It's
+/// deleted once it's let go of.
+pub fn playable_copy(video: &Path) -> Result<tempfile::TempPath> {
+    let about = run(ffmpeg(), &["-i".as_ref(), video.as_os_str()], TIME_LIMIT).messages;
+    let copy = tempfile::Builder::new()
+        .prefix("Muse ")
+        .suffix(".mp4")
+        .tempfile()?
+        .into_temp_path();
+    let make = |how: &[&str]| -> Result<()> {
+        let mut args: Vec<&OsStr> = ["-v", "error", "-y", "-i"].map(OsStr::new).to_vec();
+        args.push(video.as_os_str());
+        args.extend(["-map", "0:v:0", "-map", "0:a:0?"].map(OsStr::new));
+        args.extend(how.iter().map(OsStr::new));
+        args.push(copy.as_os_str());
+        // Long enough for a film.
+        match run(ffmpeg(), &args, Duration::from_secs(20 * 60)).failure {
+            Some(why) => bail!(why),
+            None => Ok(()),
+        }
+    };
+    // Often only the name of the format is the matter, and the pictures can stay as they are.
+    if about.contains("Video: hevc") && make(&["-c", "copy", "-tag:v", "hvc1"]).is_ok() {
+        return Ok(copy);
+    }
+    make(&[
+        "-c:v",
+        "h264_videotoolbox",
+        "-q:v",
+        "65",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+    ])?;
+    Ok(copy)
+}
+
 pub struct ContactSheet {
     pub png: Vec<u8>,
     /// When each is from, in seconds, left to right and then down.
