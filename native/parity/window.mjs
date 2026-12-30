@@ -133,8 +133,14 @@ const nowhere = 'http://127.0.0.1:1';
 const openOld = (dir, { ai, setup }, port = 1) => open(electron, [app], { MUSE_PORT: port, MUSE_USER_DATA_DIR: dir, ELECTRON_RUN_AS_NODE: undefined, MUSE_KEEP_SETUP: setup ? '1' : undefined, MUSE_RELEASES: `${web}/release`, MUSE_OLLAMA_PORT: new URL(ai ? environment.old.MUSE_OLLAMA : nowhere).port });
 const openNew = (dir, { ai, setup }, port = 0) => open(path.join(native, 'target/release/muse'), [], { MUSE_USER_DATA_DIR: dir, MUSE_DRIVE: '1', MUSE_KEEP_SETUP: setup ? '1' : undefined, MUSE_RELEASES: `${web}/release`, MUSE_OLLAMA: ai ? environment.rust.MUSE_OLLAMA : nowhere, MUSE_RESOURCES: port ? resources : '/nowhere', MUSE_CAPTURE_PORT: port });
 
+/** Pictures dropped together get their colours in whichever order they're worked out. */
+const byPicture = ({ rows }) => {
+  const at = new Map(rows.images.map((image, n) => [image.id, n]));
+  return [...rows.image_colors].sort((a, b) => at.get(a.image_id) - at.get(b.image_id) || a.sort_order - b.sort_order);
+};
+
 /** How often something was written, which depends on what else was going on. */
-const settled = (d) => ({ ...withoutOurs(d), rows: { ...withoutOurs(d).rows, sync_rows: d.rows.sync_rows.map((r) => ({ ...r, seq: 0 })), sync_state: [] } });
+const settled = (d) => ({ ...withoutOurs(d), rows: { ...withoutOurs(d).rows, image_colors: byPicture(d), sync_rows: d.rows.sync_rows.map((r) => ({ ...r, seq: 0 })), sync_state: [] } });
 
 /** Side by side, but for where a video plays, which only the screen puts together, with how much of the picture differs by enough to see. */
 async function compare(name, a, b) {

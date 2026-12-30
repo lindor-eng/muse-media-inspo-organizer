@@ -506,9 +506,7 @@ impl Driver {
                 cx.background_executor()
                     .timer(Duration::from_millis(1200))
                     .await;
-                self.window = cx
-                    .update(|cx| crate::shown_window(cx))
-                    .context("no window opened")?;
+                self.window = cx.update(crate::shown_window).context("no window opened")?;
                 in_front(self.window, cx).await;
                 self.frame(cx)?;
             }

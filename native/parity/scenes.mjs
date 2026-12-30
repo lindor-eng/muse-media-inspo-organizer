@@ -67,7 +67,7 @@ export const scenes = [
       UPDATE images SET trashed_at = datetime('now', '-' || (rowid % 3 * 20 + 5) || ' days') WHERE is_trashed; DELETE FROM settings WHERE key = 'embedding_index_version'`],
   ], steps: [wait(21000), ...away, shot('launched')] },
   { name: 'older', age: 'older', steps: [...start, shot('older')] },
-  { name: 'mixed', keep: true, steps: [...start, ...click(100, 277), wait(300), drop(700, 400, { files: ['$DROPS'] }), wait(9000), ...away, shot('mixed'), wait(5500), ...click(70, 72), wait(700), ...away, shot('mixed-all')] },
+  { name: 'mixed', steps: [...start, ...click(100, 277), wait(300), drop(700, 400, { files: ['$DROPS'] }), wait(9000), ...away, shot('mixed'), wait(5500), ...click(70, 72), wait(700), ...away, shot('mixed-all')] },
   { name: 'capturing', captures: true, age: [['preferences:set', { acceptCaptures: true, captureFolderId: '$BOARD' }]], steps: [
     ...start, { capture: { file: '$MADE/drawing.svg', type: 'image/svg+xml' } }, { capture: { file: '$MADE/odd.avif', type: 'image/avif' } }, wait(500), ...away, shot('captured'),
     { capture: { file: '$MADE/film.mp4', type: 'video/mp4' } }, { capture: { file: '$MADE/film.mp4', type: 'video/mp4', as: 'again.mp4' } }, { capture: { file: '$MADE/words.txt', type: 'text/plain' } }, wait(500), ...away, shot('captured-more'),
