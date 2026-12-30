@@ -1,0 +1,30 @@
+[package]
+name = "muse"
+description = "Muse's window."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Lets a script click, type and take screenshots without showing the window (`src/driver.rs`).
+driver = ["gpui_platform/test-support"]
+
+[dependencies]
+anyhow = "1"
+futures = "0.3"
+gpui = "=0.3.0"
+gpui_platform = { version = "=0.3.0", features = ["font-kit", "runtime_shaders"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+log = "0.4.35"
+muse-core = { path = "../core" }
+raw-window-handle = "0.6"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1"
+smallvec = "1"
+unicode-segmentation = "1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5"
+objc2-app-kit = "0.3.2"
+objc2-foundation = "0.3.2"

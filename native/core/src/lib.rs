@@ -27,3 +27,5 @@ mod vips;
 pub use muse::{AiStatus, Event, Events, LibraryInfo, Muse, Setup, Work};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+pub use rusqlite::Connection;

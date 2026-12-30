@@ -1,0 +1,445 @@
+//! AppKit pieces GPUI doesn't have: taking pictures and links dragged from a browser, and dragging
+//! ours out with a picture under the pointer.
+//!
+//! GPUI registers its window for file drags only. A transparent view on top registers for the types
+//! a browser offers, and never takes the mouse. Finder's drags offer a URL as well, so they land
+//! here too and never reach GPUI's own file handler: this view reads every drag, ours included.
+
+use std::path::PathBuf;
+
+use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use gpui::{App, AppContext as _, Entity, Pixels, Point, Size, Window, point, px, size};
+use muse_core::drag;
+use objc2::rc::Retained;
+use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
+use objc2::{
+    AnyThread as _, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
+};
+use objc2_app_kit::{
+    NSApplication, NSAutoresizingMaskOptions, NSDragOperation, NSDraggingContext,
+    NSDraggingDestination, NSDraggingInfo, NSDraggingItem, NSDraggingSession, NSDraggingSource,
+    NSEvent, NSImage, NSPasteboard, NSPasteboardTypeFileURL, NSPasteboardTypeHTML,
+    NSPasteboardTypePNG, NSPasteboardTypeString, NSPasteboardTypeTIFF, NSPasteboardTypeURL,
+    NSPasteboardWriting, NSView, NSWindow, NSWindowStyleMask,
+};
+use objc2_foundation::{NSArray, NSData, NSPoint, NSRect, NSSize, NSString, NSURL, NSUserDefaults};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+use super::{Drag, Dropped, Web};
+use crate::store::Store;
+
+// MARK: - Drags over the window
+
+fn read(board: &NSPasteboard) -> Dropped {
+    // SAFETY: these are constants AppKit defines.
+    let (file, url, html, plain) = unsafe {
+        (
+            NSPasteboardTypeFileURL,
+            NSPasteboardTypeURL,
+            NSPasteboardTypeHTML,
+            NSPasteboardTypeString,
+        )
+    };
+    let each = |kind| -> Vec<String> {
+        let items = board.pasteboardItems();
+        let items = items.iter().flat_map(|items| items.iter());
+        items
+            .filter_map(|item| item.stringForType(kind))
+            .map(|text| text.to_string())
+            .collect()
+    };
+    // One item per file. Finder may give a file-reference URL; `path` resolves it.
+    let files: Vec<PathBuf> = each(file)
+        .iter()
+        .filter_map(|text| NSURL::URLWithString(&NSString::from_str(text))?.path())
+        .map(|path| path.to_string().into())
+        .collect();
+    if !files.is_empty() {
+        return Dropped::Files(files);
+    }
+    let text = |kind| board.stringForType(kind).map(|text| text.to_string());
+    let mut addresses = each(url);
+    if addresses.is_empty() {
+        addresses.extend(text(url));
+    }
+    Dropped::Web(Web {
+        addresses,
+        html: text(html),
+        text: text(plain),
+    })
+}
+
+struct Catcher {
+    say: UnboundedSender<Drag>,
+}
+
+define_class!(
+    #[unsafe(super(NSView))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "MuseDropCatcher"]
+    #[ivars = Catcher]
+    struct DropCatcher;
+
+    impl DropCatcher {
+        /// Clicks and scrolls go to GPUI's view beneath.
+        #[unsafe(method_id(hitTest:))]
+        fn hit_test(&self, _point: NSPoint) -> Option<Retained<NSView>> {
+            None
+        }
+    }
+
+    unsafe impl NSObjectProtocol for DropCatcher {}
+
+    unsafe impl NSDraggingDestination for DropCatcher {
+        #[unsafe(method(draggingEntered:))]
+        fn entered(&self, info: &ProtocolObject<dyn NSDraggingInfo>) -> NSDragOperation {
+            self.over(info)
+        }
+
+        #[unsafe(method(draggingUpdated:))]
+        fn updated(&self, info: &ProtocolObject<dyn NSDraggingInfo>) -> NSDragOperation {
+            self.over(info)
+        }
+
+        #[unsafe(method(draggingExited:))]
+        fn exited(&self, _info: Option<&ProtocolObject<dyn NSDraggingInfo>>) {
+            self.say(Drag::Left);
+        }
+
+        #[unsafe(method(performDragOperation:))]
+        fn perform(&self, info: &ProtocolObject<dyn NSDraggingInfo>) -> bool {
+            let what = read(&info.draggingPasteboard());
+            self.say(Drag::Dropped { at: self.place(info), what });
+            true
+        }
+    }
+);
+
+impl DropCatcher {
+    fn say(&self, drag: Drag) {
+        self.ivars().say.unbounded_send(drag).ok();
+    }
+
+    fn place(&self, info: &ProtocolObject<dyn NSDraggingInfo>) -> Point<Pixels> {
+        let at = self.convertPoint_fromView(info.draggingLocation(), None);
+        point(
+            px(at.x as f32),
+            px((self.bounds().size.height - at.y) as f32),
+        )
+    }
+
+    fn over(&self, info: &ProtocolObject<dyn NSDraggingInfo>) -> NSDragOperation {
+        let types = info.draggingPasteboard().types();
+        // SAFETY: these are constants AppKit defines.
+        let worth = unsafe {
+            [
+                NSPasteboardTypeFileURL,
+                NSPasteboardTypeURL,
+                NSPasteboardTypeHTML,
+            ]
+        };
+        let importable =
+            types.is_some_and(|types| worth.iter().any(|kind| types.containsObject(kind)));
+        self.say(Drag::Over {
+            at: self.place(info),
+            importable,
+        });
+        let offered = info.draggingSourceOperationMask();
+        if offered.contains(NSDragOperation::Copy) {
+            NSDragOperation::Copy
+        } else {
+            offered
+        }
+    }
+}
+
+/// GPUI's own view in a window.
+fn view(window: &Window) -> Retained<NSView> {
+    let handle = HasWindowHandle::window_handle(window).expect("a window handle");
+    let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
+        unreachable!("macOS windows are AppKit windows")
+    };
+    // SAFETY: the handle holds a live NSView for as long as the window is borrowed.
+    unsafe { Retained::retain(handle.ns_view.cast().as_ptr()) }.expect("a view")
+}
+
+/// Hears of every drag over the window.
+pub fn catch_drags(window: &Window) -> UnboundedReceiver<Drag> {
+    let (say, heard) = unbounded();
+    let mtm = MainThreadMarker::new().expect("windows open on the main thread");
+    let parent = view(window)
+        .window()
+        .and_then(|window| window.contentView())
+        .expect("a view in a window");
+    let this = DropCatcher::alloc(mtm).set_ivars(Catcher { say });
+    let frame: NSRect = parent.bounds();
+    // SAFETY: initWithFrame: is NSView's designated initializer.
+    let catcher: Retained<DropCatcher> = unsafe { msg_send![super(this), initWithFrame: frame] };
+    catcher.setAutoresizingMask(
+        NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable,
+    );
+    // SAFETY: constants AppKit defines.
+    let types = unsafe {
+        NSArray::from_slice(&[
+            NSPasteboardTypeFileURL,
+            NSPasteboardTypeURL,
+            NSPasteboardTypeHTML,
+            NSPasteboardTypePNG,
+            NSPasteboardTypeTIFF,
+            NSPasteboardTypeString,
+        ])
+    };
+    catcher.registerForDraggedTypes(&types);
+    parent.addSubview(&catcher);
+    heard
+}
+
+// MARK: - Drags out of it
+
+struct Source {
+    store: gpui::WeakEntity<Store>,
+    cx: gpui::AsyncApp,
+}
+
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "MuseDragSource"]
+    #[ivars = Source]
+    struct DragSource;
+
+    unsafe impl NSObjectProtocol for DragSource {}
+
+    unsafe impl NSDraggingSource for DragSource {
+        #[unsafe(method(draggingSession:sourceOperationMaskForDraggingContext:))]
+        fn allowed(
+            &self,
+            _session: &NSDraggingSession,
+            _context: NSDraggingContext,
+        ) -> NSDragOperation {
+            NSDragOperation::Every
+        }
+
+        #[unsafe(method(draggingSession:endedAtPoint:operation:))]
+        fn ended(&self, _session: &NSDraggingSession, _at: NSPoint, _operation: NSDragOperation) {
+            let Source { store, cx } = self.ivars();
+            let store = store.clone();
+            // After the drop itself, which needs to know what was being carried.
+            cx.spawn(async move |cx| {
+                store
+                    .update(cx, |store, cx| store.dragged(Drag::Ended, cx))
+                    .ok()
+            })
+            .detach();
+        }
+    }
+);
+
+fn begin(
+    files: &[PathBuf],
+    picture: &[u8],
+    event: &NSEvent,
+    view: &NSView,
+    source: Source,
+) -> Option<()> {
+    let mtm = MainThreadMarker::new()?;
+    let picture = NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(picture))?;
+    // Made for a Retina screen, whichever it's on.
+    let pixels = picture.representations().iter().next()?;
+    let (width, height) = (
+        pixels.pixelsWide() as f64 / 2.,
+        pixels.pixelsHigh() as f64 / 2.,
+    );
+    picture.setSize(NSSize::new(width, height));
+    let at = view.convertPoint_fromView(event.locationInWindow(), None);
+    let frame = NSRect::new(
+        NSPoint::new(at.x - width / 2., at.y - height / 2.),
+        NSSize::new(width, height),
+    );
+    let items: Vec<_> = files
+        .iter()
+        .map(|file| {
+            let url = NSURL::fileURLWithPath(&NSString::from_str(&file.to_string_lossy()));
+            let writer: &ProtocolObject<dyn NSPasteboardWriting> = ProtocolObject::from_ref(&*url);
+            let item = NSDraggingItem::initWithPasteboardWriter(NSDraggingItem::alloc(), writer);
+            // SAFETY: an NSImage is one of the things it takes.
+            unsafe { item.setDraggingFrame_contents(frame, Some(&picture)) };
+            item
+        })
+        .collect();
+    let source = DragSource::alloc(mtm).set_ivars(source);
+    // SAFETY: init is NSObject's designated initializer.
+    let source: Retained<DragSource> = unsafe { msg_send![super(source), init] };
+    // The session keeps the source until it's over.
+    view.beginDraggingSessionWithItems_event_source(
+        &NSArray::from_retained_slice(&items),
+        event,
+        ProtocolObject::from_ref(&*source),
+    );
+    Some(())
+}
+
+/// Turns the drag that's just begun on `first` into one of files, which anything can take.
+pub fn drag_out(
+    store: &Entity<Store>,
+    first: String,
+    ids: Vec<String>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let mtm = MainThreadMarker::new().expect("the window's thread");
+    let event = NSApplication::sharedApplication(mtm).currentEvent();
+    let view = view(window);
+    let (images, muse) = store.update(cx, |store, _| {
+        store.carrying = Some((first, ids.clone()));
+        let images: Vec<_> = ids
+            .iter()
+            .filter_map(|id| store.image(id))
+            .map(|image| (**image).clone())
+            .collect();
+        (images, store.muse.clone())
+    });
+    window.defer(cx, |window, cx| {
+        cx.stop_active_drag(window);
+    });
+    if crate::driven() {
+        return;
+    }
+    let store = store.downgrade();
+    let ready = cx.background_spawn(async move {
+        let files = muse.staging().copies(&images)?;
+        let shown = images
+            .iter()
+            .find(|image| std::path::Path::new(&image.original_path).exists());
+        Ok::<_, anyhow::Error>((files, shown.map(drag::picture)))
+    });
+    cx.spawn(async move |cx| {
+        let begun = match (ready.await, event) {
+            (Ok((files, Some(picture))), Some(event)) if !files.is_empty() => {
+                // Letting go before the copies are ready means there's no drag.
+                let held = NSEvent::pressedMouseButtons() & 1 == 1;
+                held.then(|| {
+                    begin(
+                        &files,
+                        &picture,
+                        &event,
+                        &view,
+                        Source {
+                            store: store.clone(),
+                            cx: cx.clone(),
+                        },
+                    )
+                })
+                .flatten()
+            }
+            (Err(e), _) => {
+                log::warn!("couldn't copy files to drag: {e:#}");
+                None
+            }
+            _ => None,
+        };
+        if begun.is_none() {
+            store
+                .update(cx, |store, cx| store.dragged(Drag::Ended, cx))
+                .ok();
+        }
+    })
+    .detach();
+}
+
+// MARK: - Odds and ends
+
+/// Before anything is drawn: letters as thin as 1.6.0's, which asked for them without the
+/// thickening macOS adds to light text. GPUI only asks this one setting of the app's.
+pub fn prepare() {
+    let settings = NSUserDefaults::standardUserDefaults();
+    settings.setInteger_forKey(0, &NSString::from_str("AppleFontSmoothing"));
+}
+
+/// How big a window's contents are when the whole window is `outside`.
+pub fn within(outside: Size<Pixels>) -> Size<Pixels> {
+    let mtm = MainThreadMarker::new().expect("the main thread");
+    let frame = NSRect::new(
+        NSPoint::ZERO,
+        NSSize::new(
+            f32::from(outside.width).into(),
+            f32::from(outside.height).into(),
+        ),
+    );
+    let style = NSWindowStyleMask::Titled
+        | NSWindowStyleMask::Closable
+        | NSWindowStyleMask::Miniaturizable
+        | NSWindowStyleMask::Resizable;
+    let inside = NSWindow::contentRectForFrameRect_styleMask(frame, style, mtm).size;
+    size(px(inside.width as f32), px(inside.height as f32))
+}
+
+pub fn show_about() {
+    let mtm = MainThreadMarker::new().expect("menus are on the main thread");
+    NSApplication::sharedApplication(mtm).orderFrontStandardAboutPanel(None);
+}
+
+pub fn bring_all_to_front() {
+    let mtm = MainThreadMarker::new().expect("menus are on the main thread");
+    NSApplication::sharedApplication(mtm).arrangeInFront(None);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_every_dragged_file() {
+        let folder = std::env::temp_dir().join(format!("muse drop {}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let paths = ["one photo.png", "deux été #2.jpg"].map(|name| folder.join(name));
+        for path in &paths {
+            std::fs::write(path, "x").unwrap();
+        }
+        let urls = paths
+            .each_ref()
+            .map(|path| NSURL::fileURLWithPath(&NSString::from_str(path.to_str().unwrap())));
+        // The second goes on as the file-reference URL Finder can use.
+        let reference = urls[1].fileReferenceURL().unwrap();
+        assert!(
+            reference
+                .absoluteString()
+                .unwrap()
+                .to_string()
+                .contains("/.file/id=")
+        );
+
+        let board = NSPasteboard::pasteboardWithUniqueName();
+        board.clearContents();
+        let objects = [&*urls[0], &*reference].map(ProtocolObject::from_ref);
+        assert!(board.writeObjects(&NSArray::from_slice(&objects)));
+        let Dropped::Files(read) = read(&board) else {
+            panic!("read as a web drop")
+        };
+        let real = |path: &PathBuf| path.canonicalize().unwrap();
+        assert_eq!(
+            read.iter().map(real).collect::<Vec<_>>(),
+            paths.iter().map(real).collect::<Vec<_>>()
+        );
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn reads_a_browser_picture() {
+        let board = NSPasteboard::pasteboardWithUniqueName();
+        board.clearContents();
+        let url = "https://example.com/a.avif";
+        // SAFETY: constants AppKit defines.
+        unsafe {
+            board.setString_forType(&NSString::from_str(url), NSPasteboardTypeURL);
+            board.setString_forType(&NSString::from_str("<img>"), NSPasteboardTypeHTML);
+        }
+        let Dropped::Web(web) = read(&board) else {
+            panic!("read as files")
+        };
+        assert_eq!(
+            (web.addresses, web.html.as_deref()),
+            (vec![url.to_string()], Some("<img>"))
+        );
+    }
+}

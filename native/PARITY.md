@@ -159,7 +159,7 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 
 ## 12. Grid (`R/grid/ContentGrid.tsx`, `ImageCard.tsx`)
 
-- [ ] **GRD-01** Rows laid out the same: height, gaps, widths, corners, hover details. S
+- [x] **GRD-01** Rows laid out the same: height, gaps, widths, corners, hover details. S
 - [ ] **GRD-02** Height 96–360, default 192, slider step 4, remembered. S
 - [ ] **GRD-03** Video cards show the poster and length. S
 - [ ] **GRD-04** Click opens; ⌘-click selects; holding ⌘ shows empty circles; Esc clears. H

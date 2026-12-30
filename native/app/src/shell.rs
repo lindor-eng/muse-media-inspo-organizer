@@ -1,0 +1,236 @@
+//! The window: 1.6.0's `AppShell.tsx`.
+
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use futures::StreamExt as _;
+use gpui::{
+    ClipboardEntry, Context, Entity, FocusHandle, KeystrokeEvent, ModifiersChangedEvent,
+    Subscription, Window, deferred, div, prelude::*,
+};
+
+use crate::grid::Grid;
+use crate::input;
+use crate::platform::{self, Drag, is_address};
+use crate::sidebar::Sidebar;
+use crate::store::Store;
+use crate::theme::*;
+use crate::toasts::AiToast;
+
+/// What + and − change thumbnails by.
+const STEP: f32 = 24.;
+
+pub struct Shell {
+    pub store: Entity<Store>,
+    sidebar: Entity<Sidebar>,
+    grid: Entity<Grid>,
+    ai: Entity<AiToast>,
+    focus: FocusHandle,
+    _watch: Vec<Subscription>,
+}
+
+impl Shell {
+    pub fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        let here = cx.weak_entity();
+        let window_id = window.window_handle().window_id();
+        let _watch = vec![
+            cx.observe(&store, |_, _, cx| cx.notify()),
+            // 1.6.0's parts all heard every key, whatever had the keyboard.
+            cx.intercept_keystrokes(move |event, window, cx| {
+                if window.window_handle().window_id() == window_id {
+                    here.update(cx, |this, cx| this.key(event, window, cx)).ok();
+                }
+            }),
+            cx.observe_window_activation(window, |this, window, cx| {
+                if !window.is_window_active() {
+                    // A key let go of elsewhere isn't heard here.
+                    this.grid.update(cx, |grid, cx| grid.set_picking(false, cx));
+                }
+            }),
+        ];
+        let mut drags = platform::catch_drags(window);
+        cx.spawn(async move |this, cx| {
+            while let Some(drag) = drags.next().await {
+                if this.update(cx, |this, cx| this.drag(drag, cx)).is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
+        Self {
+            sidebar: cx.new(|cx| Sidebar::new(store.clone(), window, cx)),
+            grid: cx.new(|cx| Grid::new(store.clone(), window, cx)),
+            ai: cx.new(|cx| AiToast::new(store.clone(), cx)),
+            store,
+            focus,
+            _watch,
+        }
+    }
+
+    pub fn drag(&mut self, drag: Drag, cx: &mut Context<Self>) {
+        if let Drag::Over { at, .. } | Drag::Dropped { at, .. } = &drag {
+            let carrying = self.store.read(cx).carrying.is_some();
+            let board = carrying
+                .then(|| self.sidebar.read(cx).board_at(*at, cx))
+                .flatten();
+            if self.store.read(cx).over_board != board {
+                self.store.update(cx, |store, cx| {
+                    store.over_board = board;
+                    cx.notify();
+                });
+            }
+        }
+        self.store.update(cx, |store, cx| store.dragged(drag, cx));
+    }
+
+    fn typing(window: &Window) -> bool {
+        window
+            .context_stack()
+            .iter()
+            .any(|context| context.contains("Text"))
+    }
+
+    fn key(&mut self, event: &KeystrokeEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let pressed = &event.keystroke;
+        if pressed.key == "escape" {
+            self.store.update(cx, |store, _| store.incoming = false);
+            self.grid.update(cx, |grid, cx| grid.escape(cx));
+        }
+        let held = pressed.modifiers;
+        if held.platform
+            || held.control
+            || held.alt
+            || Self::typing(window)
+            || self.store.read(cx).open.is_some()
+        {
+            return;
+        }
+        let by = match pressed.key_char.as_deref().unwrap_or(&pressed.key) {
+            "+" | "=" => STEP,
+            "-" | "_" => -STEP,
+            _ => return,
+        };
+        self.store.update(cx, |store, cx| {
+            store.set_choices(|choices| choices.thumb_height += by, cx)
+        });
+    }
+
+    /// ⌘V anywhere but in a text field: a copied picture, or the address of one.
+    pub fn paste(&mut self, cx: &mut Context<Self>) {
+        let Some(copied) = cx.read_from_clipboard() else {
+            return;
+        };
+        for entry in copied.entries() {
+            match entry {
+                ClipboardEntry::Image(image) => {
+                    let now = SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .unwrap_or(Duration::ZERO);
+                    let kind = image.format.mime_type();
+                    let kind = kind.split('/').nth(1).unwrap_or("png");
+                    let name = format!("clipboard-{}.{kind}", now.as_millis());
+                    self.store.update(cx, |store, cx| {
+                        store.import_bytes(image.bytes.clone(), name, cx)
+                    });
+                    return;
+                }
+                ClipboardEntry::String(text) => {
+                    let text = text.text().trim().to_string();
+                    if is_address(&text) {
+                        self.store
+                            .update(cx, |store, cx| store.import_addresses(vec![text], None, cx));
+                        return;
+                    }
+                }
+                ClipboardEntry::ExternalPaths(_) => {}
+            }
+        }
+    }
+}
+
+impl Render for Shell {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let store = self.store.read(cx);
+        window.set_rem_size(gpui::px(16. * store.choices.scale()));
+        let incoming = store.incoming;
+        let canvas = self.grid.read(cx).canvas();
+        let below = window.viewport_size().height - canvas.bottom();
+        let toolbar = self
+            .grid
+            .update(cx, |grid, cx| grid.toolbar(window, cx).into_any_element());
+        div()
+            .id("muse")
+            .track_focus(&self.focus)
+            .size_full()
+            .relative()
+            .flex()
+            .overflow_hidden()
+            .bg(srgb(0x0a0a0f))
+            .text_color(c(GRAY_200))
+            .font_family(".SystemUIFont")
+            .base()
+            .on_modifiers_changed(cx.listener(|this, event: &ModifiersChangedEvent, _, cx| {
+                let down = event.modifiers.platform || event.modifiers.control;
+                this.grid.update(cx, |grid, cx| grid.set_picking(down, cx));
+            }))
+            .on_action(cx.listener(|this, _: &input::Paste, _, cx| this.paste(cx)))
+            .child(self.sidebar.clone())
+            .child(
+                div()
+                    .flex_1()
+                    .relative()
+                    .min_w_0()
+                    .h_full()
+                    .overflow_hidden()
+                    .child(self.grid.clone())
+                    .child(div().absolute().top_0().right_0().child(toolbar)),
+            )
+            .child(
+                deferred(
+                    div()
+                        .absolute()
+                        .left(canvas.left())
+                        .w(canvas.size.width)
+                        .bottom(below + gpui::px(24. * f32::from(window.rem_size()) / 16.))
+                        .flex()
+                        .justify_center()
+                        .child(self.ai.clone()),
+                )
+                .with_priority(40),
+            )
+            .when(incoming, |shell| {
+                shell.child(
+                    deferred(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .size_full()
+                            .bg(ca(BLUE_500, 0.1))
+                            .border(r(2.))
+                            .border_dashed()
+                            .border_color(c(BLUE_500))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                div()
+                                    .bg(c(GRAY_900))
+                                    .px(r(24.))
+                                    .py(r(16.))
+                                    .rounded(r(12.))
+                                    .border(r(1.))
+                                    .border_color(c(BLUE_500))
+                                    .drop_2xl()
+                                    .sm()
+                                    .medium()
+                                    .text_color(c(BLUE_400))
+                                    .child("Drop images, folders, or zips to import"),
+                            ),
+                    )
+                    .with_priority(45),
+                )
+            })
+    }
+}

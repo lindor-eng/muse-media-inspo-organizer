@@ -1,0 +1,306 @@
+//! Lets a script use Muse without its window showing. Reads one JSON object a line from standard
+//! input, does it, and answers each with a line of its own. `parity/window.mjs` sends the same to
+//! 1.6.0 and compares the pictures.
+
+use std::io::BufRead;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context as _, Result, bail};
+use futures::StreamExt as _;
+use futures::channel::mpsc;
+use gpui::{
+    App, AsyncApp, Keystroke, Modifiers, ModifiersChangedEvent, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, OperatingSystem, Pixels, PlatformInput, Point, ScrollDelta,
+    ScrollEvent, WindowHandle, point, px,
+};
+use serde::Deserialize;
+
+use crate::platform::{Drag, Dropped, Web};
+use crate::shell::Shell;
+use crate::theme::to_srgb;
+
+#[derive(Deserialize)]
+#[serde(tag = "do", rename_all = "lowercase")]
+enum Step {
+    Move {
+        x: f32,
+        y: f32,
+    },
+    Down {
+        x: f32,
+        y: f32,
+        #[serde(default)]
+        right: bool,
+        #[serde(default)]
+        count: usize,
+    },
+    Up {
+        x: f32,
+        y: f32,
+        #[serde(default)]
+        right: bool,
+        #[serde(default)]
+        count: usize,
+    },
+    Scroll {
+        x: f32,
+        y: f32,
+        by: f32,
+    },
+    /// As key bindings are written: `cmd-c`, `escape`.
+    Key {
+        key: String,
+    },
+    Type {
+        text: String,
+    },
+    /// Holds or lets go of keys: `cmd`.
+    Hold {
+        keys: String,
+    },
+    Over {
+        x: f32,
+        y: f32,
+    },
+    Leave,
+    Drop {
+        x: f32,
+        y: f32,
+        #[serde(default)]
+        files: Vec<PathBuf>,
+        #[serde(default)]
+        addresses: Vec<String>,
+    },
+    Wait {
+        ms: u64,
+    },
+    Shot {
+        to: PathBuf,
+    },
+    Quit,
+}
+
+struct Driver {
+    window: WindowHandle<Shell>,
+    held: Modifiers,
+    pressed: Option<MouseButton>,
+}
+
+pub fn listen(window: WindowHandle<Shell>, cx: &mut App) {
+    let (say, mut heard) = mpsc::unbounded();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lock().lines().map_while(Result::ok) {
+            if say.unbounded_send(line).is_err() {
+                return;
+            }
+        }
+    });
+    cx.spawn(async move |cx| {
+        let size = window
+            .update(cx, |_, window, _| window.viewport_size())
+            .unwrap_or_default();
+        println!(
+            "{{\"ready\":[{},{}]}}",
+            f32::from(size.width),
+            f32::from(size.height)
+        );
+        let mut driver = Driver {
+            window,
+            held: Modifiers::default(),
+            pressed: None,
+        };
+        while let Some(line) = heard.next().await {
+            let result = match serde_json::from_str(&line) {
+                Ok(Step::Quit) => break,
+                Ok(step) => driver.take(step, cx).await,
+                Err(e) => Err(e.into()),
+            };
+            match result {
+                Ok(()) => println!("{{\"ok\":true}}"),
+                Err(e) => println!("{}", serde_json::json!({ "error": format!("{e:#}") })),
+            }
+        }
+        cx.update(|cx| cx.quit());
+    })
+    .detach();
+}
+
+impl Driver {
+    /// Draws what would have been the next frame.
+    fn frame(&self, cx: &mut AsyncApp) -> Result<()> {
+        self.window.update(cx, |_, window, cx| {
+            window.simulate_next_frame(cx);
+        })?;
+        cx.update(|cx| {
+            self.window.update(cx, |_, window, _| window.refresh())?;
+            gpui::AnyWindowHandle::from(self.window)
+                .update(cx, |_, window, cx| window.draw(cx).clear(cx))
+        })
+    }
+
+    fn send(&self, event: PlatformInput, cx: &mut AsyncApp) -> Result<()> {
+        gpui::AnyWindowHandle::from(self.window).update(cx, |_, window, cx| {
+            window.dispatch_event(event, cx);
+        })?;
+        self.frame(cx)
+    }
+
+    async fn wait(&self, ms: u64, cx: &mut AsyncApp) -> Result<()> {
+        let until = Instant::now() + Duration::from_millis(ms);
+        while Instant::now() < until {
+            cx.background_executor()
+                .timer(Duration::from_millis(16))
+                .await;
+            self.frame(cx)?;
+        }
+        Ok(())
+    }
+
+    fn drag(&self, drag: Drag, cx: &mut AsyncApp) -> Result<()> {
+        self.window
+            .update(cx, |shell, _, cx| shell.drag(drag, cx))?;
+        self.frame(cx)
+    }
+
+    async fn take(&mut self, step: Step, cx: &mut AsyncApp) -> Result<()> {
+        let at = |x: f32, y: f32| -> Point<Pixels> { point(px(x), px(y)) };
+        let button = |right: bool| {
+            if right {
+                MouseButton::Right
+            } else {
+                MouseButton::Left
+            }
+        };
+        let modifiers = self.held;
+        match step {
+            Step::Move { x, y } => {
+                let event = MouseMoveEvent {
+                    position: at(x, y),
+                    pressed_button: self.pressed,
+                    modifiers,
+                };
+                self.send(PlatformInput::MouseMove(event), cx)?;
+            }
+            Step::Down { x, y, right, count } => {
+                self.pressed = Some(button(right));
+                let event = MouseDownEvent {
+                    button: button(right),
+                    position: at(x, y),
+                    modifiers,
+                    click_count: count.max(1),
+                    first_mouse: false,
+                };
+                self.send(PlatformInput::MouseDown(event), cx)?;
+            }
+            Step::Up { x, y, right, count } => {
+                self.pressed = None;
+                let event = MouseUpEvent {
+                    button: button(right),
+                    position: at(x, y),
+                    modifiers,
+                    click_count: count.max(1),
+                };
+                self.send(PlatformInput::MouseUp(event), cx)?;
+            }
+            Step::Scroll { x, y, by } => {
+                let event = ScrollEvent {
+                    position: at(x, y),
+                    delta: ScrollDelta::Pixels(at(0., -by)),
+                    modifiers,
+                    ..Default::default()
+                };
+                self.send(PlatformInput::Scroll(event), cx)?;
+            }
+            Step::Key { key } => {
+                let key = Keystroke::parse_with_os(&key, OperatingSystem::Mac)
+                    .map_err(|e| anyhow::anyhow!(e.to_string()))?;
+                self.press(key, cx)?;
+            }
+            Step::Type { text } => {
+                for letter in text.chars() {
+                    let key = if letter == ' ' {
+                        "space".to_string()
+                    } else {
+                        letter.to_lowercase().to_string()
+                    };
+                    let shift = letter.is_uppercase();
+                    let key_char = Some(letter.to_string());
+                    self.press(
+                        Keystroke {
+                            modifiers: Modifiers {
+                                shift,
+                                ..Default::default()
+                            },
+                            key,
+                            key_char,
+                        },
+                        cx,
+                    )?;
+                }
+            }
+            Step::Hold { keys } => {
+                self.held = match keys.as_str() {
+                    "" => Modifiers::default(),
+                    "cmd" => Modifiers::command(),
+                    other => bail!("can't hold {other}"),
+                };
+                let event = ModifiersChangedEvent {
+                    modifiers: self.held,
+                    capslock: Default::default(),
+                };
+                self.send(PlatformInput::ModifiersChanged(event), cx)?;
+            }
+            Step::Over { x, y } => self.drag(
+                Drag::Over {
+                    at: at(x, y),
+                    importable: true,
+                },
+                cx,
+            )?,
+            Step::Leave => self.drag(Drag::Left, cx)?,
+            Step::Drop {
+                x,
+                y,
+                files,
+                addresses,
+            } => {
+                let what = if files.is_empty() {
+                    Dropped::Web(Web {
+                        addresses,
+                        ..Default::default()
+                    })
+                } else {
+                    Dropped::Files(files)
+                };
+                self.drag(Drag::Dropped { at: at(x, y), what }, cx)?;
+                self.pressed = None;
+                self.drag(Drag::Ended, cx)?;
+            }
+            Step::Wait { ms } => self.wait(ms, cx).await?,
+            Step::Shot { to } => {
+                self.frame(cx)?;
+                let mut picture = self
+                    .window
+                    .update(cx, |_, window, _| window.render_to_image())??;
+                for p in picture.pixels_mut() {
+                    let [r, g, b, a] = p.0;
+                    let [r, g, b] = to_srgb([r, g, b]);
+                    p.0 = [r, g, b, a];
+                }
+                picture
+                    .save(&to)
+                    .with_context(|| format!("couldn't save {}", to.display()))?;
+            }
+            Step::Quit => unreachable!("handled above"),
+        }
+        Ok(())
+    }
+
+    fn press(&self, key: Keystroke, cx: &mut AsyncApp) -> Result<()> {
+        gpui::AnyWindowHandle::from(self.window).update(cx, |_, window, cx| {
+            window.dispatch_keystroke(key, cx);
+        })?;
+        self.frame(cx)
+    }
+}
