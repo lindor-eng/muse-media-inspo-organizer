@@ -1,0 +1,36 @@
+# Builds the Rust version of Muse on Windows, which the Mac it's written on can only type-check.
+name: Native (Windows)
+
+on:
+  push:
+    paths:
+      - "native/**"
+      - ".github/workflows/native-windows.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: native
+    env:
+      RUSTUP_TOOLCHAIN: "1.101.0"
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            native/target
+          key: windows-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('native/Cargo.lock') }}
+      - run: cargo build --release --locked
+      - run: cargo test --release --locked
