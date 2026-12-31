@@ -259,10 +259,11 @@ impl Focus {
         }
         let png = cx.background_spawn(async move {
             use muse_core::pictures::{Source, png};
-            png(
-                Source::File(std::path::Path::new(&image.original_path)),
-                Default::default(),
-            )
+            let original = std::path::Path::new(&image.original_path);
+            match crate::pictures::bitmap(original)? {
+                Some(png) => Ok(png),
+                None => png(Source::File(original), Default::default()),
+            }
         });
         self.copied = cx.spawn(async move |this, cx| {
             let png = match png.await {
@@ -529,7 +530,9 @@ impl Render for Focus {
         if let Some(frame) = self.frame(&image, within, window, cx) {
             picture = Some(frame);
         }
-        let radius = at(8.) * (place.size.width / target.size.width);
+        // 1.6.0 rounds the box, and only knows to fit that to the picture if its size was saved.
+        let sized = image.width.unwrap_or(0) > 0 && image.height.unwrap_or(0) > 0;
+        let radius = at(if sized { 8. } else { 0. }) * (place.size.width / target.size.width);
 
         let resting = self.phase == Phase::Open;
         let playing = if resting && is_video(&image) {

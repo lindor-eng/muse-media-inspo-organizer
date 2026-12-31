@@ -3194,6 +3194,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "image",
+ "libc",
  "log",
  "muse-core",
  "objc2 0.6.5",

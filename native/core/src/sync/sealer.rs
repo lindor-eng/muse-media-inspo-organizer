@@ -43,8 +43,6 @@ mod keychain {
     use super::{Sealer, Unsealed};
     use crate::{base64, sync::crypto};
 
-    const SERVICE: &str = "Muse Safe Storage";
-    const ACCOUNT: &str = "Muse Key";
     const SEALED: &str = "ss:";
     /// Goes before what's sealed this way.
     const VERSION: &[u8] = b"v10";
@@ -53,12 +51,13 @@ mod keychain {
     const NOT_FOUND: i32 = -25300;
 
     /// As 1.6.0 does it, with a password that Electron's `safeStorage` made and keeps in the
-    /// keychain. So each can read what the other sealed, and computers stay paired.
-    pub struct Keychain;
+    /// keychain. So each can read what the other sealed, and computers stay paired. Holds the app's
+    /// name, which the item is named after.
+    pub struct Keychain(pub String);
 
     impl Sealer for Keychain {
         fn seal(&self, secret: &[u8]) -> String {
-            match password(true) {
+            match password(&self.0, true) {
                 Ok(password) => seal_with(&password, secret),
                 Err(e) => {
                     log::warn!(
@@ -71,18 +70,19 @@ mod keychain {
 
         fn open(&self, sealed: &str) -> Result<Vec<u8>> {
             match sealed.strip_prefix(SEALED) {
-                Some(sealed) => open_with(&password(false)?, sealed),
+                Some(sealed) => open_with(&password(&self.0, false)?, sealed),
                 None => Unsealed.open(sealed),
             }
         }
     }
 
     /// Made if there isn't one and it's wanted, in the way Chromium makes one.
-    fn password(make: bool) -> Result<Vec<u8>> {
-        match passwords::get_generic_password(SERVICE, ACCOUNT) {
+    fn password(app: &str, make: bool) -> Result<Vec<u8>> {
+        let (service, account) = (format!("{app} Safe Storage"), format!("{app} Key"));
+        match passwords::get_generic_password(&service, &account) {
             Err(e) if e.code() == NOT_FOUND && make => {
                 let new = base64::encode(&crypto::random::<16>()).into_bytes();
-                passwords::set_generic_password(SERVICE, ACCOUNT, &new)?;
+                passwords::set_generic_password(&service, &account, &new)?;
                 Ok(new)
             }
             found => found.context("couldn't read the keychain"),

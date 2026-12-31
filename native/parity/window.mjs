@@ -299,6 +299,7 @@ let drops = [];
 
 fs.writeFileSync(path.join(made, 'words.txt'), 'only words');
 fs.copyFileSync(path.join(native, 'spike/tests/red-then-blue.mp4'), path.join(made, 'film.mp4'));
+execFileSync(path.join(repo, 'resources/ffmpeg/ffmpeg'), ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=900x600', '-frames:v', '1', path.join(made, 'flat.bmp')]);
 await sharp({ create: { width: 300, height: 200, channels: 3, background: '#0ea5e9' } }).avif().toFile(path.join(made, 'odd.avif'));
 const PACKAGE = 9 * 1024 * 1024;
 /** A site with a picture, and with a new Muse or whatever else `world.release` says. */

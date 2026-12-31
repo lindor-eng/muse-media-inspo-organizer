@@ -8,3 +8,5 @@ LIBSQLITE3_FLAGS = "SQLITE_DQS=0 SQLITE_DEFAULT_WAL_SYNCHRONOUS=1 SQLITE_DEFAULT
 # sqlite-vec measures with the processor's vector instructions, as the build 1.6.0 has does: without
 # them distances differ in the seventh decimal place.
 CFLAGS_aarch64_apple_darwin = "-DSQLITE_VEC_ENABLE_NEON"
+# The oldest macOS 1.6.0 runs on, as `package/mac.mjs` says in the app.
+MACOSX_DEPLOYMENT_TARGET = "12.0"

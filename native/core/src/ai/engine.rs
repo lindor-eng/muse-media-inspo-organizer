@@ -201,14 +201,10 @@ impl Engine {
     fn repair(&self) {
         #[cfg(unix)]
         for name in ["ollama", "llama-server", "llama-quantize"] {
-            use std::os::unix::fs::PermissionsExt;
             let program = self.dir.join(name);
-            if program.exists()
-                && let Err(e) =
-                    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755))
-            {
-                // Starting it says what's really wrong.
-                log::warn!("couldn't make {name} runnable: {e}");
+            // If it can't be, starting it says what's really wrong.
+            if program.exists() {
+                crate::video::make_runnable(&program);
             }
         }
     }

@@ -530,6 +530,17 @@ pub fn prepare() {
     unsafe { VTRegisterSupplementalVideoDecoderIfAvailable(kCMVideoCodecType_VP9) };
 }
 
+/// What the app this is running from is called, whatever its file has been renamed to.
+pub fn app_name() -> Option<String> {
+    let name = NSBundle::mainBundle()
+        .objectForInfoDictionaryKey(&NSString::from_str("CFBundleName"))?
+        .downcast::<NSString>()
+        .ok()?
+        .to_string();
+    // It becomes the name of a folder.
+    Some(name).filter(|name| !name.is_empty() && !name.contains(['/', '.']))
+}
+
 /// How big a window's contents are when the whole window is `outside`.
 pub fn within(outside: Size<Pixels>) -> Size<Pixels> {
     let mtm = MainThreadMarker::new().expect("the main thread");

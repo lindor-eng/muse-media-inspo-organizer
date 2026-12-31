@@ -2,10 +2,13 @@
 //! they haven't been needed for a while.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::fs::File;
+use std::io::{Cursor, Read as _};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 
 use gpui::{App, AppContext as _, Context, Entity, Global, RenderImage, Task, Window};
+use image::{ImageFormat, ImageReader};
 use muse_core::pictures::{self, Fit, Pixels, Resize, Source, Steps};
 use smallvec::smallvec;
 
@@ -120,6 +123,20 @@ fn for_window(pixels: &Pixels) -> Vec<u8> {
     out
 }
 
+/// A BMP as a PNG. A browser shows them, but libvips can't read them, so they've no thumbnail either.
+pub fn bitmap(path: &Path) -> anyhow::Result<Option<Vec<u8>>> {
+    let mut start = [0; 2];
+    if File::open(path)?.read_exact(&mut start).is_err() || start != *b"BM" {
+        return Ok(None);
+    }
+    let mut png = Cursor::new(vec![]);
+    ImageReader::open(path)?
+        .with_guessed_format()?
+        .decode()?
+        .write_to(&mut png, ImageFormat::Png)?;
+    Ok(Some(png.into_inner()))
+}
+
 pub fn decode(wanted: &Wanted) -> anyhow::Result<Arc<RenderImage>> {
     // Drawings are as sharp as they're asked to be, and a browser always asks.
     let drawing = (wanted.path.extension()).is_some_and(|end| end.eq_ignore_ascii_case("svg"));
@@ -130,8 +147,12 @@ pub fn decode(wanted: &Wanted) -> anyhow::Result<Arc<RenderImage>> {
         fit: Fit::Inside,
         only_shrink: !drawing,
     });
+    let bitmap = bitmap(&wanted.path)?;
+    let source = bitmap
+        .as_deref()
+        .map_or(Source::File(&wanted.path), Source::Bytes);
     let pixels = pictures::pixels(
-        Source::File(&wanted.path),
+        source,
         Steps {
             resize,
             wide: true,

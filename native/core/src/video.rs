@@ -60,10 +60,15 @@ fn ffmpeg() -> &'static Path {
 
 /// Some programs that unpack apps lose the permission to run what's in them.
 #[cfg(unix)]
-fn make_runnable(path: &Path) {
+pub(crate) fn make_runnable(path: &Path) {
     use std::os::unix::fs::PermissionsExt;
+    // Once installed it belongs to the system, so even changing nothing would fail.
+    let runnable = |file: std::fs::Metadata| file.permissions().mode() & 0o111 == 0o111;
+    if path.metadata().is_ok_and(runnable) {
+        return;
+    }
     if let Err(e) = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)) {
-        log::warn!("couldn't make ffmpeg runnable: {e}");
+        log::warn!("couldn't make {} runnable: {e}", path.display());
     }
 }
 

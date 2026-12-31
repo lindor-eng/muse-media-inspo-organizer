@@ -25,6 +25,10 @@ pub fn within(outside: Size<Pixels>) -> Size<Pixels> {
     outside
 }
 
+pub fn app_name() -> Option<String> {
+    Some("Muse".into())
+}
+
 pub fn show_about() {}
 
 pub fn bring_all_to_front() {}

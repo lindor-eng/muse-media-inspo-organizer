@@ -11,13 +11,16 @@ passed, but the app's window doesn't use it yet. The Windows equivalents come af
 - **S**: screenshot beside 1.6.0 at the same window size and content.
 - **H**: done by hand in the running app.
 
+`node package/mac.mjs --preview` makes a Muse Preview to try things by hand in, and
+`node package/preview-library.mjs` gives it a copy of the real library.
+
 Wording, sizes and colours aren't repeated here where a component is named: copy them from that file.
 Paths are relative to `src/`; `R/` is `renderer/components/`.
 
 ## 1. App, window and menus (`main/index.ts`)
 
 - [x] **APP-01** Opens at 1400 × 900, minimum 900 × 600, standard title bar. S
-- [ ] **APP-02** Closing the window keeps Muse running; clicking the Dock icon opens it again. Quitting stops the AI engine. H (`about` closes the window and opens it again as the Dock does. Still to try: quitting with the real AI engine.)
+- [x] **APP-02** Closing the window keeps Muse running; clicking the Dock icon opens it again. Quitting stops the AI engine. H (`about` closes the window and opens it again as the Dock does; `package/check.mjs` quits with the real engine running.)
 - [x] **APP-03** `MUSE_USER_DATA_DIR` moves everything Muse stores, for development copies. T
 - [ ] **APP-04** Always dark. Only system-drawn controls (checkboxes, pop-up menus, number fields) follow the light/dark setting, live (`getTheme`, `onThemeChange`). S
 - [ ] **APP-05** Muse menu: About, Settings… ⌘, · Services · Hide, Hide Others, Show All · Quit. H (`about`: same items, order and shortcuts. Still to try: choosing them.)
@@ -59,7 +62,7 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - [x] **IMP-09** `importBuffer`: pasted image bytes and captures. T
 - [x] **IMP-10** Video posters: middle frame, first frame if that fails; rotated size; duration read from ffmpeg; 60 s limit; readable ffmpeg errors. C
 - [x] **IMP-11** A video that can't be decoded isn't imported and leaves no files behind. T
-- [~] **IMP-12** ffmpeg's executable permission is repaired once per session. T
+- [x] **IMP-12** ffmpeg's executable permission is repaired once per session. T (`package/check.mjs`)
 - [x] **IMP-13** `onImportProgress`: scan, import and done stages with the counts and wording of `shared/import-status.ts`. T
 - [x] **IMP-14** File dates are kept; width, height, size and type recorded as before. C
 
@@ -72,11 +75,11 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 
 ## 5. AI (`main/ai/`, `main/ipc-handlers.ts`)
 
-- [~] **AI-01** `ensureOllamaServer`: uses a running server, else starts the bundled one on 127.0.0.1:11434 with models in `ollama-models`. Overlapping calls share one start; 60 s limit; a stuck server is replaced; stopped on quit. T H
+- [x] **AI-01** `ensureOllamaServer`: uses a running server, else starts the bundled one on 127.0.0.1:11434 with models in `ollama-models`. Overlapping calls share one start; 60 s limit; a stuck server is replaced; stopped on quit. T H (`package/check.mjs`, with the real engine and models)
 - [x] **AI-02** Each start failure gives its reason and message (`shared/ollama-status.ts`); lost executable permissions are repaired. T
 - [x] **AI-03** `isOllamaServerRunning`, `isModelReady`, `pullModel`, `onPullProgress`. T
 - [x] **AI-04** Stills: thumbnail at 1024 px, same prompt and options, same reading of the reply including its fallbacks. C
-- [~] **AI-05** Video: six frames in a 3 × 2 sheet, 1536 px, same prompt. C
+- [x] **AI-05** Video: six frames in a 3 × 2 sheet, 1536 px, same prompt. C (`package/check.mjs` describes a video with the real model)
 - [x] **AI-06** Tags and descriptions are written the same way; a refresh never touches tags added by hand or edited titles. T
 - [x] **AI-07** Embeddings: same composed text, `search_document: ` and `search_query: ` prefixes, unit length, 768 values. `embeddingsHasForImage`. C
 - [x] **AI-08** Queue: one worker, user and background lanes, user first; no duplicates; background work asked for by hand moves up; counts grow while running and reset when empty. T
@@ -115,7 +118,7 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - [ ] **SVC-04** `downloadUpdate`, `onUpdateProgress`, `installUpdate`: password prompt, cancel, relaunch. H
 - [x] **SVC-05** Capture server on 127.0.0.1:47821: only the extension's ID and loopback hosts, 512 MB limit, same answers and errors; never fetches an address. T
 - [x] **SVC-06** Captures: type from the response, unsupported stills become PNG, chosen board, banner and grid refresh. T
-- [~] **SVC-07** The extension folder is copied beside the library at every launch. T
+- [x] **SVC-07** The extension folder is copied beside the library at every launch. T (`package/check.mjs`)
 - [ ] **SVC-08** `installBrowserExtension`: browser choice, dialog text, path on the clipboard, opens the Extensions page. H
 - [x] **SVC-09** `getExtensionStatus`; the server starts and stops with its switch. T
 - [ ] **SVC-10** The extension in Chrome captures an image and a video into the Rust app. H
@@ -213,10 +216,10 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 ## 16. Package
 
 - [ ] **PKG-01** `Muse-Installer-<version>-arm64.pkg`, bundle ID `com.electron.muse`, signed, notarized, stapled. H
-- [ ] **PKG-02** Contains Ollama's whole folder, ffmpeg and the extension; the build fails if one is missing or the extension has no key. T
-- [ ] **PKG-03** Local-network permission text and Bonjour service are declared. T
+- [x] **PKG-02** Contains Ollama's whole folder, ffmpeg and the extension; the build fails if one is missing or the extension has no key. T (`package/mac.mjs`, `package/check.mjs`)
+- [x] **PKG-03** Local-network permission text and Bonjour service are declared. T (`package/check.mjs`)
 - [ ] **PKG-04** 1.6.0's own updater offers it, installs it and opens it with the library, settings and pairing intact. H
-- [ ] **PKG-05** Launch time, memory, scrolling and size measured against 1.6.0. H
+- [ ] **PKG-05** Launch time, memory, scrolling and size measured against 1.6.0. H (`package/measure.mjs` measures all but scrolling, with the screen unlocked.)
 
 ## Better than 1.6.0 on purpose
 
@@ -252,6 +255,10 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - **Boards named from a prompt** keep words with accents whole: "Naïve", not "NaïVe".
 - **The empty board** stays centred while the import banner shows. 1.6.0 pushes it down and adds a scrollbar.
 
+- **While the library is being read** at launch the grid is blank. 1.6.0 says "No images here yet" for a moment.
+- **⌘C on a BMP** copies it. In 1.6.0 nothing happens.
+- **The installer always goes in Applications.** 1.6.0's updates another Muse.app instead if macOS knows of one
+  elsewhere, such as in a build folder.
 - **A model download that fails part way.** 1.6.0 ignores what Ollama says about it and shows "done".
   Here it goes back to offering the download, as it does for other failures.
 - **An update that was cut short** isn't offered for installing, and doesn't stay in the temporary folder.

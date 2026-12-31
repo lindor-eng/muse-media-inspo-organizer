@@ -134,6 +134,8 @@ pub struct Store {
     pub last_section: Section,
     pub new_board: bool,
     pub ai_toast: bool,
+    /// Whether the library has been read at all. Until then it only looks empty.
+    pub read: bool,
 }
 
 /// What the parts of the window hear from Muse, besides the store itself changing.
@@ -188,6 +190,7 @@ impl Store {
             last_section: Section::default(),
             new_board: false,
             ai_toast: false,
+            read: false,
         };
         store.refresh(cx);
         store.load_likeness(cx);
@@ -263,6 +266,7 @@ impl Store {
             },
             move |this, all, _| match all {
                 Ok(all) => {
+                    this.read = true;
                     (this.boards, this.tags, this.counts) = (all.boards, all.tags, all.counts);
                     if this.asked == asked {
                         (this.images, this.total) = (all.images, all.total);

@@ -908,6 +908,7 @@ impl Render for Grid {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let store = self.store.read(cx);
         let images = store.images.clone();
+        let nothing_here = images.is_empty() && store.read;
         let height = store.choices.thumb_height;
         let title: SharedString = match &store.view {
             View::All => "All Images".into(),
@@ -1056,7 +1057,7 @@ impl Render for Grid {
                                     .h(r(if images.is_empty() { tall } else { full }))
                                     .children(import.map(|progress| self.banner(progress)))
                                     .children(cards)
-                                    .when(images.is_empty(), |canvas| canvas.child(nothing())),
+                                    .when(nothing_here, |canvas| canvas.child(nothing())),
                             ),
                     )
                     .when(ringed, |room| {

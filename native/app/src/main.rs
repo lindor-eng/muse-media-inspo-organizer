@@ -95,9 +95,18 @@ fn setup() -> Result<Setup> {
     });
     let chosen = env::var_os("MUSE_USER_DATA_DIR").map(PathBuf::from);
     if let Some(contents) = bundle {
-        let own = || Some(env::home_dir()?.join("Library/Application Support/Muse"));
+        // A preview goes by another name, which keeps it out of the real one's library and keychain.
+        let name =
+            platform::app_name().context("this copy of Muse doesn't say what it's called")?;
+        let own = || {
+            let support = env::home_dir()?.join("Library/Application Support");
+            Some(support.join(&name))
+        };
         let user_data = chosen.or_else(own).context("no home folder")?;
-        return Ok(Setup::new(user_data, contents.join("Resources"), true));
+        return Ok(Setup {
+            name,
+            ..Setup::new(user_data, contents.join("Resources"), true)
+        });
     }
     let Some(user_data) = chosen else {
         // Without this it would open the installed Muse's library.
@@ -127,6 +136,39 @@ fn setup() -> Result<Setup> {
         setup.capture_port = port;
     }
     Ok(setup)
+}
+
+/// Hears when something outside asks Muse to stop, such as `kill`. Left to itself that would end it
+/// there and then, with the AI engine still running. To be called before there are other threads.
+#[cfg(unix)]
+fn told_to_stop() -> mpsc::UnboundedReceiver<()> {
+    let (say, told) = mpsc::unbounded();
+    // SAFETY: these only fill in and use a set of our own.
+    let signals = unsafe {
+        let mut signals = std::mem::zeroed();
+        libc::sigemptyset(&mut signals);
+        for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
+            libc::sigaddset(&mut signals, signal);
+        }
+        // Every thread started after this leaves them to the one below. Programs don't.
+        libc::pthread_sigmask(libc::SIG_BLOCK, &signals, std::ptr::null_mut());
+        signals
+    };
+    std::thread::spawn(move || {
+        let mut signal = 0;
+        // SAFETY: waits for one of them, and says which.
+        while unsafe { libc::sigwait(&signals, &mut signal) } == 0 {
+            if say.unbounded_send(()).is_err() {
+                break;
+            }
+        }
+    });
+    told
+}
+
+#[cfg(not(unix))]
+fn told_to_stop() -> mpsc::UnboundedReceiver<()> {
+    mpsc::unbounded().1
 }
 
 /// The window there is, if there is one.
@@ -201,7 +243,13 @@ fn open_window(cx: &mut App) {
     .detach();
 }
 
-fn start(setup: Setup, cx: &mut App) -> Result<()> {
+fn start(setup: Setup, mut told: mpsc::UnboundedReceiver<()>, cx: &mut App) -> Result<()> {
+    cx.spawn(async move |cx| {
+        if told.next().await.is_some() {
+            cx.update(|cx| cx.quit());
+        }
+    })
+    .detach();
     let (say, mut heard) = mpsc::unbounded::<Event>();
     let user_data = setup.user_data.clone();
     std::fs::create_dir_all(&user_data)?;
@@ -274,11 +322,12 @@ fn main() {
         eprintln!("Muse can't start: {e:#}");
         process::exit(2);
     });
+    let told = told_to_stop();
     platform::prepare();
     let app = gpui_platform::application().with_assets(assets::Assets);
     app.on_reopen(open_window);
     app.run(move |cx| {
-        if let Err(e) = start(setup, cx) {
+        if let Err(e) = start(setup, told, cx) {
             log::error!("Muse can't start: {e:#}");
             cx.quit();
         }

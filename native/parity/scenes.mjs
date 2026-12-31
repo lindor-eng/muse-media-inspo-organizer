@@ -225,6 +225,8 @@ export const scenes = [
     key('right'), wait(800), shot('video-nudged'), ...click(600, 300), wait(300), key('escape'), wait(700), shot('video-closed'),
   ] },
   { name: 'drawing', steps: [...start, drop(700, 400, { files: ['$MADE/drawing.svg'] }), wait(1500), ...away, shot('drawing'), ...click(320, 150), wait(1200), ...away, shot('drawing-open')] },
+  // libvips can't read these, but a browser can.
+  { name: 'bitmap', steps: [...start, drop(700, 400, { files: ['$MADE/flat.bmp'] }), wait(1500), ...away, shot('bitmap'), ...click(320, 150), wait(1200), key('cmd-c'), wait(600), ...away, shot('bitmap-open')] },
   { name: 'bundles', steps: [
     ...start, { old: { do: 'menu', item: 'Export Library…', path: '$MADE/old.muse' }, new: { do: 'menu', item: 'Export Library…', path: '$MADE/new.muse' } }, wait(1500), shot('exported'), wait(3500), shot('export-gone'),
     { do: 'menu', item: 'Import Library…', path: '$MADE/drawing.svg' }, wait(700), shot('import-failed'), key('escape'), wait(300),

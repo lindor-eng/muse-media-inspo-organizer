@@ -57,6 +57,8 @@ pub struct Setup {
     pub resources: PathBuf,
     /// An installed Muse, rather than one being developed.
     pub packaged: bool,
+    /// What the app is called, which its item in the keychain is named after.
+    pub name: String,
     pub ollama: String,
     pub releases: String,
     pub capture_port: u16,
@@ -70,6 +72,7 @@ impl Setup {
             user_data,
             resources,
             packaged,
+            name: "Muse".into(),
             ollama: "http://127.0.0.1:11434".into(),
             releases: updates::RELEASES.into(),
             capture_port: capture::PORT,
@@ -422,7 +425,7 @@ impl Muse {
         let discover: Discover = Box::new(move |seen| Ok(Box::new(Bonjour::start(seen, host)?)));
         let engine = SyncEngine::open(Options {
             user_data: self.0.setup.user_data.clone(),
-            sealer: sealer(self.0.setup.packaged),
+            sealer: sealer(&self.0.setup),
             name: computer::name(),
             discover,
             host,
@@ -572,12 +575,12 @@ impl Muse {
     }
 }
 
-fn sealer(packaged: bool) -> Box<dyn Sealer> {
+fn sealer(setup: &Setup) -> Box<dyn Sealer> {
     #[cfg(target_os = "macos")]
-    if packaged {
-        return Box::new(crate::sync::sealer::Keychain);
+    if setup.packaged {
+        return Box::new(crate::sync::sealer::Keychain(setup.name.clone()));
     }
-    let _ = packaged;
+    let _ = setup;
     Box::new(Unsealed)
 }
 
