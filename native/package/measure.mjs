@@ -1,5 +1,6 @@
-// Measures Muse Preview (`mac.mjs --preview`), which is the packaged app by another name, against the installed 1.6.0: how long each takes to open and to show its
-// pictures, what memory it then uses, and its size. Both open on clones of the same library, in turn.
+// Measures Muse Preview (`mac.mjs --preview`), which is the packaged app by another name, against the
+// installed 1.6.0: how long each takes to open and to show its pictures, what memory it then uses, and
+// its size. Both open on clones of the same library, in turn.
 // Their windows show for a few seconds each time, and nothing should cover them.
 //
 //   node package/measure.mjs <folder with a library, such as Muse Preview's> [times]
