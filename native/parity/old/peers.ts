@@ -325,6 +325,8 @@ async function pulls() {
     meet('pulling pages', () => friendly((since) => page([{ tbl: 'folders', key: `p${since}`, version: 5000, origin: friend, deleted: false, data: { id: `p${since}`, name: `p${since}`, parent_id: null, sort_order: 0, color: null, created_at: '2026-01-01 00:00:00', updated_at: '2026-01-01 00:00:00' } }], { next: since + 1, more: since < 4 }), () => 404)),
     meet('pulling from one that forgot this computer', () => friendly(() => 403, () => 404), paired, 1500),
     meet('pulling from one that fails', () => friendly(() => 500, () => 404), paired, 1500),
+    // Once when it's found, and again a minute after starting, with nobody having said anything.
+    meet('pulling every minute', () => friendly(() => page([]), () => 404), paired, 63_000),
     // Quietly after 5, 15 and 30 more seconds, and then it shows.
     meet('pulling from one that keeps failing', () => friendly(() => 500, () => 404), paired, 53_000),
   ]);

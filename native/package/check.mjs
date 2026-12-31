@@ -5,6 +5,7 @@
 //   node package/check.mjs [folder with ollama-models]    the real Muse's models by default
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -58,7 +59,18 @@ for (const port of [47821, 11434]) {
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'muse-check-'));
 const data = path.join(work, 'data');
 fs.mkdirSync(data);
-fs.writeFileSync(path.join(data, 'preferences.json'), '{"checkUpdatesOnLaunch":false}');
+const checking = (on) => fs.writeFileSync(path.join(data, 'preferences.json'), JSON.stringify({ checkUpdatesOnLaunch: on }));
+checking(true);
+/** Says there's a new Muse, and when it was asked. */
+const asked = [];
+const site = http.createServer((_, res) => {
+  asked.push(Date.now());
+  const name = 'Muse-Installer-9.1.0-arm64.pkg';
+  res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ draft: false, tag_name: 'v9.1.0', body: 'New.', assets: [{ name, size: 9, browser_download_url: `http://127.0.0.1:1/${name}` }] }));
+});
+await new Promise((go) => { site.listen(0, '127.0.0.1', go); });
+site.unref();
+const releases = `http://127.0.0.1:${site.address().port}`;
 execFileSync('cp', ['-cR', models, data]);
 
 const ffmpeg = path.join(repo, 'resources/ffmpeg/ffmpeg');
@@ -74,7 +86,8 @@ const program = path.join(built, 'driver/Muse.app/Contents/MacOS/Muse');
 // As some programs that unpack apps leave them.
 const programs = ['ollama/ollama', 'ollama/llama-server', 'ffmpeg/ffmpeg'].map((f) => path.join(built, 'driver/Muse.app/Contents/Resources', f));
 for (const file of programs) fs.chmodSync(file, 0o644);
-const muse = spawn(program, [], { env: { ...process.env, MUSE_USER_DATA_DIR: data, MUSE_DRIVE: '1' }, stdio: ['pipe', 'pipe', 'pipe'] });
+const muse = spawn(program, [], { env: { ...process.env, MUSE_USER_DATA_DIR: data, MUSE_DRIVE: '1', MUSE_RELEASES: releases }, stdio: ['pipe', 'pipe', 'pipe'] });
+const opened = Date.now();
 let errors = '';
 muse.stderr.on('data', (d) => { errors += d; });
 const ended = new Promise((go) => { muse.on('close', go); });
@@ -87,6 +100,7 @@ const engine = () => read('ps', '-axo', 'pid,ppid,command').split('\n').filter((
 
 try {
   await hear();
+  const shown = Date.now();
   check('opens', true);
   check('puts the browser extension beside the library', await until('extension', 10, () => files(path.join(data, 'browser-extension')).join() === files(path.join(repo, 'browser-extension')).join()));
   check('listens for the extension', await until('port', 10, async () => !await free(47821)));
@@ -103,6 +117,11 @@ try {
     // Hidden, it only draws when asked, and asks for the pictures then.
     for (const ms of [2000, 0]) { await ask({ do: 'shot', to: process.env.MUSE_SHOT }); await ask({ do: 'wait', ms }); }
   }
+  await until('update', 16, () => asked.length);
+  check('looks for an update once, 12 seconds in', asked.length === 1 && asked[0] - opened >= 12_000 && asked[0] - shown < 12_500, asked.map((at) => `${at - opened} ms after it was started, ${at - shown} after it was ready`).join());
+  await ask({ do: 'wait', ms: 500 });
+  if (process.env.MUSE_SHOT) await ask({ do: 'shot', to: process.env.MUSE_SHOT.replace(/(\.\w+)?$/, '-update$1') });
+  check('remembers what it found', JSON.parse(fs.readFileSync(path.join(data, 'preferences.json'), 'utf-8')).lastUpdateCheck !== undefined, JSON.stringify(JSON.parse(fs.readFileSync(path.join(data, 'preferences.json'), 'utf-8')).lastUpdateCheck));
   const described = await until('captions', 100, () => Number(sql("SELECT COUNT(DISTINCT file_type) FROM images JOIN image_embeddings_rowids ON image_embeddings_rowids.id = images.id WHERE file_type IN ('jpg', 'mp4')")) === 2);
   check('describes a picture and a video, and learns to find them', described, sql("SELECT title || ' (' || file_type || ')' FROM images WHERE alt_text IS NOT NULL LIMIT 3").replaceAll('\n', ', '));
 } finally {
@@ -113,10 +132,14 @@ try {
   check('quits', code === 0, `${code}`);
   check('takes the engine with it', await until('engine gone', 10, () => engine().length === 0));
   // As `kill` and some programs that install things do.
-  const again = spawn(program, [], { env: { ...process.env, MUSE_USER_DATA_DIR: data, MUSE_DRIVE: '1' }, stdio: ['pipe', 'ignore', 'ignore'] });
+  checking(false);
+  const before = asked.length;
+  const again = spawn(program, [], { env: { ...process.env, MUSE_USER_DATA_DIR: data, MUSE_DRIVE: '1', MUSE_RELEASES: releases }, stdio: ['pipe', 'ignore', 'ignore'] });
   const over = new Promise((go) => { again.on('close', go); });
   await until('engine', 30, async () => (await fetch('http://127.0.0.1:11434/api/version')).ok);
   const had = engine().length;
+  await new Promise((go) => { setTimeout(go, 13_500); });
+  check("doesn't look when that's switched off", asked.length === before);
   again.kill('SIGTERM');
   const forced = setTimeout(() => again.kill('SIGKILL'), 8000);
   const stopped = await over;

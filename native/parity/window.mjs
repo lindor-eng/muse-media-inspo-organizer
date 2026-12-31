@@ -347,8 +347,11 @@ try {
   const [, library] = await Promise.all([buildOld(), makeLibrary()]);
   said(`ready, with ${library.images} items`);
   // Two at a time, so neither side drops frames for want of the processor.
-  const next = async () => { for (let s; (s = wanted.shift());) await play(s, library).catch((e) => { said(`${s.name} failed: ${e.message}`); process.exitCode = 1; }); };
-  await Promise.all([next(), next()]);
+  const [together, alone] = [wanted.filter((s) => !s.alone), wanted.filter((s) => s.alone)];
+  const next = async (from) => { for (let s; (s = from.shift());) await play(s, library).catch((e) => { said(`${s.name} failed: ${e.message}`); process.exitCode = 1; }); };
+  await Promise.all([next(together), next(together)]);
+  // These change what the others would be told.
+  await next(alone);
   if (problems.count) process.exitCode = 1;
 } finally {
   fs.rmSync(work, { recursive: true, force: true });

@@ -208,6 +208,32 @@ export const scenes = [
     drop(700, 400, { addresses: ['$WEB/one.png'] }), wait(1000), { do: 'paste', text: '$WEB/two.png' }, wait(1000), { do: 'paste', text: 'only words' }, wait(500),
   ] },
   { name: 'finding', ai: true, steps: [...start, ...click(1200, 24), text('neon poster'), key('enter'), wait(1000), ...away, shot('found'), ...Array(11).fill(key('backspace')), wait(500), shot('cleared')] },
+  // Pictures the AI hasn't got to yet, some of which it can't make sense of, and words it can't.
+  { name: 'unindexed', ai: true, age: [['ai:upgrade'], ['test:sql', `UPDATE images SET notes = 'unembeddable' WHERE id IN (SELECT id FROM images WHERE is_trashed = 0 AND file_type != 'mp4' ORDER BY hash DESC LIMIT 6) AND rowid % 2;
+    DELETE FROM image_embeddings WHERE image_id IN (SELECT id FROM images WHERE is_trashed = 0 AND file_type != 'mp4' ORDER BY hash DESC LIMIT 6)`]], steps: [
+    ...start, ...click(1200, 24), text('unembeddable'), key('enter'), wait(1000), ...away, shot('not-understood'), ...Array(12).fill(key('backspace')), wait(500),
+    ...click(680, 150), wait(1500), ...away, shot('not-indexed-1'), ...[2, 3, 4, 5].flatMap((n) => [key('right'), wait(1500), ...away, shot(`not-indexed-${n}`)]),
+  ] },
+  { name: 'none-indexed', ai: true, age: [['ai:upgrade'], ['test:sql', 'DELETE FROM image_embeddings']], steps: [
+    ...start, ...click(1200, 24), text('neon poster'), key('enter'), wait(1000), ...away, shot('nothing-indexed'), ...Array(11).fill(key('backspace')), wait(500),
+    ...click(...plus), wait(400), text('neon night posters'), ...click(860, 642), wait(2500), shot('board-of-nothing'), key('escape'), wait(300),
+    ...click(680, 150), wait(1500), ...away, shot('only-one-indexed'), key('right'), wait(1500), ...away, shot('two-indexed'),
+  ] },
+  // What it says while it looks at pictures one by one, slowly enough to be seen.
+  { name: 'accurate', ai: true, alone: true, age: [['test:sql', "UPDATE images SET alt_text = 'Neon night posters', notes = 'Neon posters at night, ' || notes WHERE id IN (SELECT id FROM images WHERE is_trashed = 0 ORDER BY hash LIMIT 30)"], ['ai:upgrade']], steps: [
+    ...start, ...click(...plus), wait(400), text('neon night posters'), ...click(500, 482), wait(200), ...away, shot('accurate-form'), { world: { thinking: 1600 } }, ...click(860, 642),
+    wait(700), shot('accurate-analyzing'), wait(1400), shot('accurate-searching'), wait(1800), shot('accurate-checking'), wait(3000), shot('accurate-checking-on'),
+    { world: { thinking: 0 } }, wait(4000), shot('accurate-done'), ...click(892, 491), wait(700), ...away, shot('accurate-opened'),
+  ] },
+  // The strip as it was left, in another picture and after the window's been closed. 1.6.0 can only be
+  // told how many to suggest in Settings.
+  { name: 'strip-kept', ai: true, age: [['ai:upgrade']], steps: [
+    ...start, ...click(680, 150), wait(1200), { do: 'choose', x: 380, y: 745, n: 2 }, wait(800), ...click(1075, 745), wait(800), key('right'), wait(1200), ...away, shot('kept-next'),
+    ...click(458, 746), wait(400), ...click(700, 600), wait(300), { do: 'choose', x: 380, y: 745, n: 3 }, wait(800), ...away, shot('kept-wide'),
+    { old: { do: 'script', code: 'window.electronAPI.setSimilarityPrefs({ maxResults: 4 }).then(() => 0)' }, new: {} },
+    ...[click(458, 746), wait(400), click(274, 418), wait(200), click(517, 658), wait(800)].flat().map((step) => ({ old: {}, new: step })),
+    key('escape'), wait(500), { do: 'close' }, wait(300), { do: 'reopen' }, wait(1200), ...click(680, 150), wait(1500), ...away, shot('kept-few'),
+  ] },
   { name: 'toasts', steps: [
     ...start, tell('autotag:progress', { current: 2, total: 9, status: 'Tagging' }), wait(700), shot('ai-toast'),
     tell('sync:summary', { deviceId: 'a', name: 'Studio Mac', added: 12, removed: 1, changed: 3 }), wait(500), shot('both-toasts'), wait(5500), shot('ai-only'),

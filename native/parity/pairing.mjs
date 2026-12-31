@@ -25,6 +25,8 @@ function open(dir, name) {
   const ready = hear();
   return {
     said: () => said,
+    /** As when its computer loses its power, or its network: it says nothing to anyone. */
+    lose: () => new Promise((go) => { app.on('close', go); app.kill('SIGKILL'); }),
     does: async (...steps) => {
       await ready;
       for (const step of steps.flat()) {
@@ -41,7 +43,7 @@ function open(dir, name) {
 const [dirA, dirB] = ['one', 'two'].map((name) => copy(null, name));
 const files = fs.readdirSync(pictures).filter((f) => /\.(jpe?g|png)$/i.test(f)).sort().map((f) => path.join(pictures, f));
 await Promise.all([bundle(path.join(native, 'parity/old/library.ts'), old), rustRun(dirA, [['import', files.slice(0, 6)], ['folders:create', 'From one']]), rustRun(dirB, [['import', files.slice(4, 9)], ['folders:create', 'From two']])]);
-const [a, b] = [open(dirA, 'one'), open(dirB, 'two')];
+let [a, b] = [open(dirA, 'one'), open(dirB, 'two')];
 const both = (...steps) => Promise.all([a, b].map((app) => app.does(...steps)));
 const shots = (what) => Promise.all([a, b].map((app) => app.does(app.shot(what))));
 const saved = (dir) => JSON.parse(fs.readFileSync(path.join(dir, 'sync.json'), 'utf-8'));
@@ -66,6 +68,19 @@ try {
   const hashes = (d) => d.rows.images.map((i) => i.hash).sort().join();
   check('both have every picture', x.rows.images.length === 9 && hashes(x) === hashes(y), `${x.rows.images.length} and ${y.rows.images.length}`);
   check('both have every board', names(x) === names(y) && names(x).includes('From one') && names(x).includes('From two'), names(x));
+  // One goes without a word, both libraries change, and it comes back.
+  await b.lose();
+  await Promise.all([rustRun(dirA, [['folders:create', 'Made while two was away']]), rustRun(dirB, [['folders:create', 'Made while away']])]);
+  await a.does(wait(7000), a.shot('away'));
+  b = open(dirB, 'two');
+  await b.does(wait(1500), click(700, 563), wait(5000));
+  await a.does(a.shot('back'));
+  const [p, q] = await Promise.all([dirA, dirB].map((dir) => dump(copy(dir, 'once back'))));
+  check('what each did meanwhile gets to the other', names(p) === names(q) && names(p).includes('Made while away') && names(p).includes('Made while two was away'), `${names(p)} and ${names(q)}`);
+  const before = a.said().length;
+  await a.does({ do: 'wake' }, wait(4000));
+  check('it looks for changes after waking', a.said().slice(before).includes('checking for changes after waking'), a.said().slice(before));
+  await b.does(click(186, 24), wait(300), click(310, 219), wait(500));
   await a.does(click(1025, 710), wait(300), click(1050, 710), wait(1500), a.shot('left'));
   await b.does(wait(200), b.shot('left'));
   await b.does(click(1071, 261), wait(800), b.shot('off'));

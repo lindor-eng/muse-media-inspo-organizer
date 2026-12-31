@@ -34,7 +34,7 @@ export const briefs = {
 };
 const lists = ['1. A neon poster glowing over a city street at night\n2) Brutalist concrete tower under an orange sky\n- too short\n* A pastel flower laid on cream paper with ink type\n4. One more than was asked for, about a chrome car', 'No list, but a line long enough to be taken for one', ''];
 
-/** What a scene can change as it goes: `models` there are, how a `pull` ends, and what the site has. */
+/** What a scene can change as it goes: how long the AI is `thinking`, what `models` there are, how a `pull` ends, and what the site has. */
 export const world = { models: [], package: 2 };
 let changed = [];
 export function change(what) {
@@ -81,7 +81,7 @@ export async function serve(side, thinking = 0) {
       setTimeout(() => {
         res.writeHead(reply ? 200 : 500, { 'content-type': 'application/json' });
         res.end(reply ? JSON.stringify(reply) : 'broken');
-      }, req.url === '/api/generate' ? thinking : 0);
+      }, req.url === '/api/generate' ? world.thinking ?? thinking : 0);
     });
   });
   await new Promise((ready) => server.listen(0, '127.0.0.1', ready));

@@ -4,7 +4,8 @@ use objc2::ffi::class_addMethod;
 use objc2::runtime::{AnyObject, Bool, Imp, Sel};
 use objc2::{MainThreadMarker, msg_send, sel};
 use objc2_app_kit::{
-    NSApplication, NSApplicationDelegate as _, NSEventModifierFlags, NSMenu, NSWindow,
+    NSApplication, NSApplicationDelegate as _, NSEventModifierFlags, NSMenu, NSWindow, NSWorkspace,
+    NSWorkspaceDidWakeNotification,
 };
 use serde_json::{Value, json};
 
@@ -61,6 +62,13 @@ pub fn about(window: &gpui::Window) -> Option<Value> {
         "title": window.title().to_string(),
         "menus": items(&*app.mainMenu()?),
     }))
+}
+
+/// Tells this program alone what macOS tells every one after the computer has been asleep.
+pub fn wake() {
+    let center = NSWorkspace::sharedWorkspace().notificationCenter();
+    // SAFETY: the name is AppKit's own, and nothing goes with it.
+    unsafe { center.postNotificationName_object(NSWorkspaceDidWakeNotification, None) };
 }
 
 /// As the red button does.

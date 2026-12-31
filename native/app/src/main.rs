@@ -103,10 +103,17 @@ fn setup() -> Result<Setup> {
             Some(support.join(&name))
         };
         let user_data = chosen.or_else(own).context("no home folder")?;
-        return Ok(Setup {
+        #[cfg_attr(not(feature = "driver"), expect(unused_mut))]
+        let mut setup = Setup {
             name,
             ..Setup::new(user_data, contents.join("Resources"), true)
-        });
+        };
+        // Only a copy made for the checks can be sent somewhere else for updates.
+        #[cfg(feature = "driver")]
+        if let Ok(address) = env::var("MUSE_RELEASES") {
+            setup.releases = address;
+        }
+        return Ok(setup);
     }
     let Some(user_data) = chosen else {
         // Without this it would open the installed Muse's library.

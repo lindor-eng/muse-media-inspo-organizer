@@ -95,10 +95,10 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - [x] **SEA-01** `searchByText`: same results, order and distances; trashed items never use up a place. C
 - [x] **SEA-02** `getSimilarImages`: same order and percentages for all four lenses. C
 - [x] **SEA-03** Colors refine: same set and order, including the palette fill-in for the open image. C
-- [~] **SEA-04** Fallback ranking when the vector search returns nothing, and for images with no embedding. C
+- [x] **SEA-04** Fallback ranking when the vector search returns nothing, and for images with no embedding. C (`unindexed`, `none-indexed`)
 - [x] **SEA-05** `searchForMoodboard`: brief parsing, example captions, themes taking turns, exclusions, colour words, near-duplicate removal and board selection. Compared with the same recorded AI replies on both sides. C
-- [~] **SEA-06** High accuracy: at most 20 visual checks, a failed check keeps the image, replacements checked too. C
-- [~] **SEA-07** `onMoodboardProgress`: analyzing, scanning, verifying n/total. T
+- [x] **SEA-06** High accuracy: at most 20 visual checks, a failed check keeps the image, replacements checked too. C (`accurate`)
+- [x] **SEA-07** `onMoodboardProgress`: analyzing, scanning, verifying n/total. T (`accurate`)
 
 ## 7. Export, import and drag-out (`main/library-export.ts`, `library-import.ts`, `drag-out.ts`)
 
@@ -114,7 +114,7 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 
 - [x] **SVC-01** Automatic emptying after 7, 30 or 90 days: 15 s after launch, then every 6 hours. T
 - [x] **SVC-02** `checkForUpdate`: version comparison, `.pkg` choice, no release means up to date; the result is remembered. T
-- [~] **SVC-03** 12 s after launch when switched on, packaged app only (`onUpdateAvailable`). T
+- [x] **SVC-03** 12 s after launch when switched on, packaged app only (`onUpdateAvailable`). T (`package/check.mjs`)
 - [ ] **SVC-04** `downloadUpdate`, `onUpdateProgress`, `installUpdate`: password prompt, cancel, relaunch. H
 - [x] **SVC-05** Capture server on 127.0.0.1:47821: only the extension's ID and loopback hosts, 512 MB limit, same answers and errors; never fetches an address. T
 - [x] **SVC-06** Captures: type from the response, unsupported stills become PNG, chosen board, banner and grid refresh. T
@@ -131,7 +131,7 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - [ ] **SYN-04** Found through Bonjour `_muse-sync._tcp` with the same details, so 1.6.0 and 2.0 see each other. `parity/sync.mjs bonjour` does this on one Mac, through 1.6.0's own Bonjour code; two real ones are still to be tried. H Left out by choice on 31 December 2026: if it goes wrong it gets looked at then.
 - [x] **SYN-05** Pull, files first, 50 rows a page, three downloads at once, damaged files refused. T
 - [x] **SYN-06** Conflicts, ties, duplicates merged, deletions, boards that would contain themselves. T
-- [~] **SYN-07** Nudges, the 60 s check, waking, network changes, quiet retries at 5, 15 and 30 s. T
+- [~] **SYN-07** Nudges, the 60 s check, waking, network changes, quiet retries at 5, 15 and 30 s. T (`parity/sync.mjs peers` for the retries and the 60 s check; `parity/pairing.mjs` for waking, and for one that goes without a word and comes back. A network change does the same as waking, but is still to be seen.)
 - [x] **SYN-08** `getSyncState`, `onSyncState`, `onSyncSummary`: countdown and toast totals. T
 - [x] **SYN-09** `setSyncEnabled`, `setSyncName`, `syncNow`, `leaveSync`; `sync.json` in the same format. T
 - [ ] **SYN-10** A Mac paired under 1.6.0 stays paired: the key sealed by Electron's safeStorage is readable. A unit test opens one Electron sealed, with its stand-in for the keychain; the real keychain waits for a signed app. H
@@ -187,7 +187,7 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - [x] **FOC-06** Animated GIF and WebP play. H
 - [x] **FOC-07** Details: colours, title, alt text, tags with 8 suggestions, facts, Trash, Restore, Delete. S H (`details`, `more-details`, `trashing`, `many-tags`)
 - [x] **FOC-08** Similar strip: percentages, stacked back thumbnail, loading and empty messages, click to open. S
-- [ ] **FOC-09** Strip controls: lens, Colors, Max suggestions; remembered; opening them never resets the lens. S H 
+- [x] **FOC-09** Strip controls: lens, Colors, Max suggestions; remembered; opening them never resets the lens. S H (`strip`, `strip-kept`)
 - [x] **FOC-10** A slider that has been clicked has the keyboard: = and − do nothing, and a field that was open closes (`more-details`). So has a video's button or line, whose controls stay for Tab but not for a click (`video-clicked` to `video-leaving`). S
 
 ## 14. Dialogs and toasts (`R/layout/`)

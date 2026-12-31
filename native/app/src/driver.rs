@@ -137,6 +137,8 @@ enum Step {
     /// The red button, then the icon in the Dock.
     Close,
     Reopen,
+    /// As though the computer had been asleep.
+    Wake,
     Quit,
 }
 
@@ -606,8 +608,12 @@ impl Driver {
                 in_front(self.window, cx).await;
                 self.frame(cx)?;
             }
+            #[cfg(target_os = "macos")]
+            Step::Wake => crate::driver_mac::wake(),
             #[cfg(not(target_os = "macos"))]
-            Step::About { .. } | Step::Close | Step::Reopen => bail!("only on a Mac"),
+            Step::About { .. } | Step::Close | Step::Reopen | Step::Wake => {
+                bail!("only on a Mac")
+            }
             Step::Quit => unreachable!("handled above"),
         }
         Ok(())
