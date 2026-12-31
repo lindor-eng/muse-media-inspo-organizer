@@ -296,14 +296,14 @@ impl Render for Shell {
         let toolbar = self
             .grid
             .update(cx, |grid, cx| grid.toolbar(window, cx).into_any_element());
-        div()
+        let behind = self.grid.read(cx).behind(window, cx);
+        let muse = div()
             .id("muse")
             .track_focus(&self.focus)
             .size_full()
             .relative()
             .flex()
             .overflow_hidden()
-            .bg(srgb(0x0a0a0f))
             .text_color(c(GRAY_200))
             .font_family(".SystemUIFont")
             .base()
@@ -400,6 +400,12 @@ impl Render for Shell {
                     )
                     .with_priority(45),
                 )
-            })
+            });
+        div()
+            .size_full()
+            .relative()
+            .bg(srgb(0x0a0a0f))
+            .children(behind)
+            .child(muse)
     }
 }

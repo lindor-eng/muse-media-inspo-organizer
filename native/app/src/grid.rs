@@ -3,18 +3,22 @@
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, App, Bounds, Context, Entity, FocusHandle, MouseButton, ObjectFit, Pixels, Point,
-    ScrollHandle, SharedString, Subscription, Window, canvas, div, img, prelude::*, px,
+    AnyElement, App, Bounds, Context, Entity, FocusHandle, HoverListenerMode, MouseButton,
+    ObjectFit, Pixels, Point, ScrollHandle, SharedString, Subscription, Task, Window, canvas, div,
+    img, prelude::*, px,
 };
 use muse_core::db::images::Image;
 use muse_core::import::Progress;
 use muse_core::media;
 
 use crate::input::{Input, Said};
+use crate::moving::{self, Moving};
 use crate::parts::{self, Frame, Titled as _, boxed, choice, scrollbar, slider};
 use crate::pictures::{Picture, Pictures, Wanted};
+use crate::platform::Clip;
 use crate::store::{Store, View};
 use crate::tabbing::*;
 use crate::theme::*;
@@ -25,6 +29,22 @@ const PAD: f32 = 16.;
 const BORDER: f32 = 2.;
 /// Rows made ready beyond each edge of the window.
 const AHEAD: usize = 4;
+/// How long the mouse is over a card before it plays, so crossing the wall doesn't start them all.
+const LINGER: Duration = Duration::from_millis(100);
+/// A clip that has shown nothing by then isn't going to.
+const PATIENCE: Duration = Duration::from_secs(20);
+
+/// The card under the mouse, if it's one that can move. 1.6.0 kept them all still.
+struct Playing {
+    id: String,
+    how: How,
+}
+
+enum How {
+    Soon(#[allow(dead_code)] Task<()>),
+    Picture(Entity<Moving>, #[allow(dead_code)] Subscription),
+    Video(Clip, Instant),
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Sub {
@@ -51,6 +71,7 @@ pub struct Grid {
     search: Entity<Input>,
     tag: Entity<Input>,
     menu: Option<Menu>,
+    playing: Option<Playing>,
     /// ⌘ is down, so every card shows where to click to pick it.
     picking: bool,
     synced: Entity<SyncToast>,
@@ -126,6 +147,7 @@ impl Grid {
             search,
             tag,
             menu: None,
+            playing: None,
             picking: false,
             synced,
             rows: Rows::default(),
@@ -234,6 +256,127 @@ impl Grid {
         }
     }
 
+    // MARK: - Playing
+
+    fn hover(&mut self, image: &Arc<Image>, over: bool, window: &Window, cx: &mut Context<Self>) {
+        let here = (self.playing.as_ref()).is_some_and(|playing| playing.id == image.id);
+        if here == over {
+            return;
+        }
+        let kind = image.file_type.as_deref().unwrap_or_default();
+        let moves = media::is_video(kind) || moving::may_move(&kind.to_lowercase());
+        self.playing = (over && moves).then(|| {
+            let (id, image) = (image.id.clone(), image.clone());
+            let soon = cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor().timer(LINGER).await;
+                this.update_in(cx, |this, window, cx| this.play(&image, window, cx))
+                    .ok();
+            });
+            Playing {
+                id,
+                how: How::Soon(soon),
+            }
+        });
+        cx.notify();
+    }
+
+    fn play(&mut self, image: &Image, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(place) = self.place_of(&image.id, window, cx) else {
+            return;
+        };
+        let path = std::path::PathBuf::from(&image.original_path);
+        let kind = image.file_type.clone().unwrap_or_default().to_lowercase();
+        let how = if media::is_video(&kind) {
+            match Clip::new(&path, true, window, cx) {
+                Ok(clip) => {
+                    clip.set_behind(c(GRAY_950), cx);
+                    How::Video(clip, Instant::now())
+                }
+                Err(e) => {
+                    log::warn!("couldn't play {}: {e:#}", path.display());
+                    return;
+                }
+            }
+        } else {
+            let dots = |length: Pixels| (f32::from(length) * window.scale_factor()).ceil() as u32;
+            let within = (dots(place.size.width), dots(place.size.height));
+            let moving = Moving::new(path, kind, within, true, cx);
+            let watch = cx.observe(&moving, |_, _, cx| cx.notify());
+            How::Picture(moving, watch)
+        };
+        if let Some(playing) = &mut self.playing {
+            playing.how = how;
+        }
+        cx.notify();
+    }
+
+    /// The video on this card, once it has a picture.
+    fn clip(&self) -> Option<(&str, &Clip)> {
+        match self.playing.as_ref()? {
+            Playing {
+                id,
+                how: How::Video(clip, _),
+            } if clip.showing() && !clip.failed() => Some((id, clip)),
+            _ => None,
+        }
+    }
+
+    /// The video that's playing, which goes behind everything else in the window: the system draws
+    /// it, and would have the mouse from whatever is behind it. The grid leaves a hole for it.
+    pub fn behind(&self, window: &Window, cx: &App) -> Option<AnyElement> {
+        let Playing {
+            id,
+            how: How::Video(clip, _),
+        } = self.playing.as_ref()?
+        else {
+            return None;
+        };
+        let place = self.place_of(id, window, cx)?;
+        let room = self.size;
+        let at = |v: f32| px(v * f32::from(window.rem_size()) / 16.);
+        let round = 8.;
+        let layer = div()
+            .absolute()
+            .left(place.left() - room.left() + at(BORDER))
+            .top(place.top() - room.top() + at(BORDER))
+            .w(place.size.width - at(BORDER * 2.))
+            .h(place.size.height - at(BORDER * 2.))
+            .child(clip.view())
+            .child(
+                // It's square, and this is what's round it: just the corners show.
+                div()
+                    .absolute()
+                    .top(r(-round))
+                    .left(r(-round))
+                    .right(r(-round))
+                    .bottom(r(-round))
+                    .occlude()
+                    .border(r(round))
+                    .rounded(r(8. - BORDER + round))
+                    .border_color(c(GRAY_950)),
+            );
+        Some(
+            div()
+                .absolute()
+                .top_0()
+                .left(room.left())
+                .w(room.size.width)
+                .h_full()
+                .bg(c(GRAY_950))
+                .child(
+                    div()
+                        .absolute()
+                        .top(room.top())
+                        .left_0()
+                        .w_full()
+                        .h(room.size.height)
+                        .overflow_hidden()
+                        .child(layer),
+                )
+                .into_any_element(),
+        )
+    }
+
     // MARK: - Drawing
 
     fn card(
@@ -267,6 +410,15 @@ impl Grid {
             }
             _ => None,
         };
+        let frame = match &self.playing {
+            Some(Playing {
+                id,
+                how: How::Picture(moving, _),
+            }) if *id == image.id => moving.read(cx).frame.clone(),
+            _ => None,
+        };
+        let picture = frame.or(picture);
+        let hole = self.clip().is_some_and(|(id, _)| id == image.id);
         let inner = r(8. - BORDER);
         let menu_open = self
             .menu
@@ -298,6 +450,7 @@ impl Grid {
                 .children(media::duration_text(image.duration_ms))
         });
         let (click, right, drag) = (image.clone(), image.clone(), image.clone());
+        let hovered = image.clone();
         div()
             .id(SharedString::from(&image.id))
             .absolute()
@@ -325,19 +478,20 @@ impl Grid {
                         .hover(|card| card.border_color(c(GRAY_700)))
                 }
             })
-            .child(
-                div()
-                    .size_full()
-                    .rounded(inner)
-                    .bg(c(GRAY_800))
-                    .children(picture.map(|picture| {
-                        img(picture)
-                            .size_full()
-                            .rounded(inner)
-                            .object_fit(ObjectFit::Fill)
-                    })),
-            )
+            .child(div().size_full().rounded(inner).when(!hole, |card| {
+                card.bg(c(GRAY_800)).children(picture.map(|picture| {
+                    img(picture)
+                        .size_full()
+                        .rounded(inner)
+                        .object_fit(ObjectFit::Fill)
+                }))
+            }))
             .children(badge)
+            // ⌘ and the like leave it playing.
+            .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
+            .on_hover(cx.listener(move |this, over: &bool, window, cx| {
+                this.hover(&hovered, *over, window, cx);
+            }))
             .map(|card| {
                 if picked {
                     card.child(
@@ -942,6 +1096,24 @@ impl Render for Grid {
             .map(ExactSizeIterator::len)
             .sum();
         Pictures::make_room(on_screen * 4, cx);
+        // One that's gone doesn't say the mouse has left it.
+        let opened = self.store.read(cx).open.is_some();
+        if let Some(playing) = &self.playing {
+            let mut shown = self.rows.rows[first..last].iter().cloned().flatten();
+            let gone = opened || !shown.any(|n| images[n].id == playing.id);
+            match &playing.how {
+                _ if gone => self.playing = None,
+                How::Video(clip, since) if !clip.showing() => {
+                    if clip.failed() || since.elapsed() > PATIENCE {
+                        self.playing = None;
+                    } else {
+                        window.request_animation_frame();
+                    }
+                }
+                _ => {}
+            }
+        }
+        let hole = self.clip().is_some();
         let mut cards = vec![];
         for row in first..last {
             let top = PAD + banner + row as f32 * (height + GAP);
@@ -974,7 +1146,7 @@ impl Render for Grid {
             .size_full()
             .flex()
             .flex_col()
-            .bg(c(GRAY_950))
+            .when(!hole, |panel| panel.bg(c(GRAY_950)))
             .child(
                 div()
                     .h(r(48.))

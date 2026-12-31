@@ -40,7 +40,8 @@ const muse = metadata.packages.find((p) => p.name === 'muse');
 /** macOS wants only numbers. */
 const version = muse.version.split('-')[0];
 
-const out = path.join(native, 'target/package', driver ? 'driver' : '');
+/** `MUSE_PACKAGE_TO` keeps a new one apart from one that's open. */
+const out = process.env.MUSE_PACKAGE_TO ?? path.join(native, 'target/package', driver ? 'driver' : '');
 const app = path.join(out, `${name}.app`);
 const contents = path.join(app, 'Contents');
 const resources = path.join(contents, 'Resources');

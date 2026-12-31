@@ -68,7 +68,7 @@ pub fn ask_for_attention() {}
 pub struct Clip;
 
 impl Clip {
-    pub fn new(_: &Path, _: &mut Window, _: &mut App) -> anyhow::Result<Self> {
+    pub fn new(_: &Path, _: bool, _: &mut Window, _: &mut App) -> anyhow::Result<Self> {
         anyhow::bail!("videos don't play here yet")
     }
     pub fn view(&self) -> gpui::AnyElement {

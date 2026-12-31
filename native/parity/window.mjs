@@ -258,6 +258,20 @@ async function play(scene, whole) {
         const files = ['old', 'new'].map((side) => path.join(out, `${step.tabs}.${side}.json`));
         await Promise.all(sides.map((s, i) => s.ask({ do: 'tabs', times: step.times, back: !!step.back, to: files[i] })));
         sameWay(step.tabs, files, step.covered);
+      } else if (step.moves) {
+        // 1.6.0's cards are always still.
+        const [x, y] = step.at;
+        const seen = [];
+        for (const n of [1, 2, 3]) {
+          const file = path.join(out, `${step.moves}-${n}.new.png`);
+          await sides[1].ask({ do: 'shot', to: file });
+          seen.push(await sharp(file).ensureAlpha().extract({ left: (x - 90) * 2, top: (y - 60) * 2, width: 360, height: 240 }).raw().toBuffer());
+          if (n < 3) await sides[1].ask({ do: 'wait', ms: 350 });
+        }
+        // The system draws a video, through a hole.
+        const is = seen.every((s) => s[3] < 255) ? 'video' : seen.some((s) => !s.equals(seen[0])) ? 'picture' : 'still';
+        if (is !== step.as) problems.count++;
+        said(`${is === step.as ? '✓' : '✗'} ${step.moves}: ${is}`);
       } else if (step.shot) {
         const files = ['old', 'new'].map((side) => path.join(out, `${step.shot}.${side}.png`));
         await Promise.all(sides.map((s, i) => s.ask({ do: 'shot', to: files[i] })));

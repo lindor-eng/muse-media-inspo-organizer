@@ -151,7 +151,7 @@ impl Player {
                 }
             };
             this.update_in(cx, |this, window, cx| {
-                match Clip::new(&copy, window, cx) {
+                match Clip::new(&copy, false, window, cx) {
                     Ok(clip) => {
                         clip.set_sound(this.volume, this.muted);
                         clip.set_playing(this.playing);
@@ -165,7 +165,7 @@ impl Player {
             })
             .ok();
         });
-        let clip = Clip::new(path, window, cx)
+        let clip = Clip::new(path, false, window, cx)
             .inspect_err(|e| log::warn!("couldn't play {}: {e:#}", path.display()))
             .ok();
         Self {

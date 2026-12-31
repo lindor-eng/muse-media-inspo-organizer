@@ -8,8 +8,8 @@ use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_app_kit::NSView;
 use objc2_av_foundation::{
-    AVPlayerItem, AVPlayerItemStatus, AVPlayerLayer, AVPlayerLooper, AVPlayerLooperStatus,
-    AVQueuePlayer,
+    AVLayerVideoGravityResize, AVPlayerItem, AVPlayerItemStatus, AVPlayerLayer, AVPlayerLooper,
+    AVPlayerLooperStatus, AVQueuePlayer,
 };
 use objc2_core_graphics::CGColor;
 use objc2_core_media::{CMTime, kCMTimeZero};
@@ -25,8 +25,9 @@ pub struct Clip {
 }
 
 impl Clip {
-    /// Playing at once, without its sound.
-    pub fn new(path: &Path, window: &mut Window, cx: &mut App) -> anyhow::Result<Self> {
+    /// Playing at once, without its sound. `fill` stretches it to where it's put, for places made
+    /// to its shape, where a hair of black could show along an edge otherwise.
+    pub fn new(path: &Path, fill: bool, window: &mut Window, cx: &mut App) -> anyhow::Result<Self> {
         let mtm = MainThreadMarker::new().expect("main thread");
         let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
         unsafe {
@@ -36,6 +37,9 @@ impl Clip {
             let looper = AVPlayerLooper::playerLooperWithPlayer_templateItem(&player, &item);
             let layer = AVPlayerLayer::playerLayerWithPlayer(Some(&player));
             layer.setBackgroundColor(Some(&CGColor::new_generic_rgb(0., 0., 0., 1.)));
+            if fill && let Some(gravity) = AVLayerVideoGravityResize {
+                layer.setVideoGravity(gravity);
+            }
             let host = NSView::new(mtm);
             host.setLayer(Some(&layer));
             host.setWantsLayer(true);

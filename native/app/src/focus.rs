@@ -3,7 +3,6 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use futures::StreamExt as _;
 use gpui::{
     AnyElement, Bounds, Context, CursorStyle, Entity, MouseButton, ObjectFit, Pixels, Point,
     RenderImage, ScrollEvent, Subscription, Task, Window, anchored, deferred, div, img, point,
@@ -14,7 +13,7 @@ use muse_core::media;
 
 use crate::details;
 use crate::grid::picture_of;
-use crate::moving;
+use crate::moving::{self, Moving};
 use crate::parts::{self, slider, while_held};
 use crate::pictures::{Picture, Pictures, Wanted};
 use crate::similar::Strip;
@@ -53,8 +52,8 @@ pub struct Focus {
     last: Option<(String, Arc<RenderImage>)>,
     copied: Task<()>,
     just_copied: bool,
-    /// The frame an animated picture is at, and what's playing it. A still keeps the `None`.
-    moving: Option<(String, Option<Arc<RenderImage>>, Task<()>)>,
+    /// Only of a kind that can move, and it may turn out to be a still.
+    moving: Option<(String, Entity<Moving>, Subscription)>,
     player: Option<(String, Entity<Player>)>,
     _watch: Subscription,
 }
@@ -161,58 +160,23 @@ impl Focus {
         &mut self,
         image: &Image,
         within: (u32, u32),
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Arc<RenderImage>> {
-        if let Some((id, frame, _)) = &self.moving
+        if let Some((id, moving, _)) = &self.moving
             && *id == image.id
         {
-            return frame.clone();
+            return moving.read(cx).frame.clone();
         }
-        self.stop_moving(window);
+        self.moving = None;
         let kind = image.file_type.clone().unwrap_or_default().to_lowercase();
         if !moving::may_move(&kind) {
             return None;
         }
-        let (say, mut frames) = futures::channel::mpsc::channel(moving::AHEAD);
-        let path = std::path::PathBuf::from(&image.original_path);
-        std::thread::spawn(move || {
-            if let Err(e) = moving::play(&path, &kind, within, say) {
-                log::warn!("couldn't play {}: {e:#}", path.display());
-            }
-        });
-        let task = cx.spawn_in(window, async move |this, cx| {
-            let mut due = Instant::now();
-            while let Some((frame, stays)) = frames.next().await {
-                let now = Instant::now();
-                if due > now {
-                    cx.background_executor().timer(due - now).await;
-                } else {
-                    // Behind, by the time it took to read. It doesn't hurry to make up for it.
-                    due = now;
-                }
-                due += stays;
-                let shown = this.update_in(cx, |this, window, cx| {
-                    if let Some((_, showing, _)) = &mut this.moving
-                        && let Some(old) = showing.replace(frame)
-                    {
-                        window.drop_image(old).ok();
-                    }
-                    cx.notify();
-                });
-                if shown.is_err() {
-                    return;
-                }
-            }
-        });
-        self.moving = Some((image.id.clone(), None, task));
+        let path = image.original_path.clone().into();
+        let moving = Moving::new(path, kind, within, false, cx);
+        let watch = cx.observe(&moving, |_, _, cx| cx.notify());
+        self.moving = Some((image.id.clone(), moving, watch));
         None
-    }
-
-    fn stop_moving(&mut self, window: &mut Window) {
-        if let Some((_, Some(frame), _)) = self.moving.take() {
-            window.drop_image(frame).ok();
-        }
     }
 
     fn stop_zooming(&mut self) {
@@ -440,7 +404,7 @@ impl Render for Focus {
         let store = self.store.read(cx);
         let Some(shown) = store.shown.clone().filter(|_| self.phase != Phase::Shut) else {
             self.stop_playing(window, cx);
-            self.stop_moving(window);
+            self.moving = None;
             return div().absolute();
         };
         let (from, choices) = (store.opened_from, store.choices.clone());
@@ -527,7 +491,7 @@ impl Render for Focus {
         let mut picture = self.picture(&image, target.size, window, cx);
         let dots = |length: Pixels| (f32::from(length) * window.scale_factor()).ceil() as u32;
         let within = (dots(target.size.width), dots(target.size.height));
-        if let Some(frame) = self.frame(&image, within, window, cx) {
+        if let Some(frame) = self.frame(&image, within, cx) {
             picture = Some(frame);
         }
         // 1.6.0 rounds the box, and only knows to fit that to the picture if its size was saved.

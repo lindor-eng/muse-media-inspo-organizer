@@ -10,6 +10,8 @@ export const tabs = (name, times, back) => ({ tabs: name, times, back });
 /** A picture after each of these many Tabs. */
 const rings = (name, at, covered) => at.flatMap((n, i) => [{ ...tabs(`${name}-tabs`, n - (at[i - 1] ?? 0)), covered }, wait(250), shot(`${name}-${n}`)]);
 export const text = (text) => ({ do: 'type', text });
+/** What a card does under the mouse in ours. */
+const moves = (name, x, y, as) => ({ moves: name, at: [x, y], as });
 const over = (x, y) => ({ do: 'over', x, y });
 const drop = (x, y, what = {}) => ({ do: 'drop', x, y, ...what });
 const holding = (...steps) => [{ do: 'hold', keys: 'cmd' }, wait(100), ...steps, { do: 'hold', keys: '' }, wait(100)];
@@ -159,6 +161,16 @@ export const scenes = [
     ...click(790, 192), wait(300), shot('menu-tags'), text('po'), wait(300), shot('menu-suggestions'),
     key('escape'), wait(200), shot('menu-escaped'), ...click(700, 20), wait(200),
     ...right(1000, 700), wait(300), shot('menu-low'),
+  ] },
+  // Only ours do. What the mouse does over one that's playing is the same as over one that isn't.
+  { name: 'playing', steps: [
+    ...start, { do: 'move', x: 383, y: 364 }, wait(900), moves('gif', 383, 364, 'picture'), key('cmd-,'), wait(500), moves('gif-covered', 383, 364, 'still'), key('escape'), wait(300), ...away, moves('gif-left', 383, 364, 'still'),
+    { do: 'move', x: 650, y: 364 }, wait(900), moves('photo', 650, 364, 'still'),
+    { do: 'move', x: 400, y: 150 }, wait(900), moves('video', 400, 150, 'video'), { do: 'hold', keys: 'cmd' }, wait(300), moves('video-picking', 400, 150, 'video'), { do: 'hold', keys: '' },
+    { do: 'scroll', x: 400, y: 150, by: 40 }, wait(600), moves('video-scrolled', 400, 110, 'video'), shot('playing-scrolled'), { do: 'scroll', x: 400, y: 150, by: -40 }, wait(600),
+    ...right(400, 150), wait(500), shot('playing-menu'), key('escape'), ...click(700, 20), wait(300),
+    ...click(1200, 24), { do: 'move', x: 400, y: 150 }, wait(900), moves('video-typing', 400, 150, 'video'), ...click(400, 150), wait(1200), key('escape'), wait(700), ...away, moves('video-left', 400, 150, 'still'), shot('playing-closed'),
+    { do: 'move', x: 400, y: 150 }, wait(900), { do: 'carry', x: 400, y: 150 }, over(100, 245), wait(300), drop(100, 245), wait(500), ...away, shot('playing-moved'),
   ] },
   { name: 'sizes', steps: [...start, key('='), key('='), key('='), wait(500), shot('bigger'), ...Array(7).fill(key('-')), wait(700), shot('smallest'), ...click(1200, 24), text('water'), wait(200), shot('typed')] },
   { name: 'spelling', steps: [

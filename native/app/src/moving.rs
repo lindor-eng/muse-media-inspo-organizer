@@ -4,14 +4,14 @@
 use std::fs::File;
 use std::io::{BufReader, Seek as _};
 use std::num::NonZeroU32;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use futures::channel::mpsc::Sender;
-use futures::{SinkExt as _, executor::block_on};
-use gpui::RenderImage;
+use futures::{SinkExt as _, StreamExt as _, executor::block_on};
+use gpui::{App, AppContext as _, Entity, RenderImage, Task};
 use image::codecs::{gif::GifDecoder, png::PngDecoder, webp::WebPDecoder};
 use image::metadata::LoopCount;
 use image::{AnimationDecoder, Frames, RgbaImage, imageops};
@@ -20,10 +20,69 @@ use smallvec::smallvec;
 use crate::pictures::window_colors;
 
 /// One frame, and how long it stays.
-pub type Shown = (Arc<RenderImage>, Duration);
+type Shown = (Arc<RenderImage>, Duration);
 
 /// How many frames wait their turn.
-pub const AHEAD: usize = 3;
+const AHEAD: usize = 3;
+
+/// A picture that's playing, for as long as this is kept.
+pub struct Moving {
+    /// What to show now. A still never has one.
+    pub frame: Option<Arc<RenderImage>>,
+    _playing: Task<()>,
+}
+
+impl Moving {
+    /// `forever` goes on after the times the file says to repeat.
+    pub fn new(
+        path: PathBuf,
+        kind: String,
+        within: (u32, u32),
+        forever: bool,
+        cx: &mut App,
+    ) -> Entity<Self> {
+        let (say, mut frames) = futures::channel::mpsc::channel(AHEAD);
+        std::thread::spawn(move || {
+            if let Err(e) = play(&path, &kind, within, forever, say) {
+                log::warn!("couldn't play {}: {e:#}", path.display());
+            }
+        });
+        cx.new(|cx| {
+            cx.on_release(|this: &mut Self, cx| {
+                if let Some(last) = this.frame.take() {
+                    cx.drop_image(last, None);
+                }
+            })
+            .detach();
+            let _playing = cx.spawn(async move |this, cx| {
+                let mut due = Instant::now();
+                while let Some((frame, stays)) = frames.next().await {
+                    let now = Instant::now();
+                    if due > now {
+                        cx.background_executor().timer(due - now).await;
+                    } else {
+                        // Behind, by the time it took to read. It doesn't hurry to make up for it.
+                        due = now;
+                    }
+                    due += stays;
+                    let shown = this.update(cx, |this, cx| {
+                        if let Some(old) = this.frame.replace(frame) {
+                            cx.drop_image(old, None);
+                        }
+                        cx.notify();
+                    });
+                    if shown.is_err() {
+                        return;
+                    }
+                }
+            });
+            Self {
+                frame: None,
+                _playing,
+            }
+        })
+    }
+}
 
 /// Whether this kind of file can move at all.
 pub fn may_move(kind: &str) -> bool {
@@ -85,7 +144,13 @@ fn times(path: &Path) -> Result<LoopCount> {
 }
 
 /// Sends frames until there are no more to show or no one's looking. Nothing is sent for a still.
-pub fn play(path: &Path, kind: &str, within: (u32, u32), mut to: Sender<Shown>) -> Result<()> {
+fn play(
+    path: &Path,
+    kind: &str,
+    within: (u32, u32),
+    forever: bool,
+    mut to: Sender<Shown>,
+) -> Result<()> {
     let mut round = 0;
     loop {
         let Some((frames, times)) = frames(path, kind)? else {
@@ -122,7 +187,7 @@ pub fn play(path: &Path, kind: &str, within: (u32, u32), mut to: Sender<Shown>) 
             return Ok(());
         }
         round += 1;
-        if matches!(times, LoopCount::Finite(n) if round >= n.get()) {
+        if !forever && matches!(times, LoopCount::Finite(n) if round >= n.get()) {
             return Ok(());
         }
     }
@@ -141,4 +206,28 @@ fn render(frame: RgbaImage, within: (u32, u32)) -> Arc<RenderImage> {
     let (w, h) = frame.dimensions();
     let buffer = RgbaImage::from_raw(w, h, window_colors(frame.as_raw())).expect("the same size");
     Arc::new(RenderImage::new(smallvec![image::Frame::new(buffer)]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_that_plays_once_can_go_on() {
+        let mut gif = vec![];
+        let frames =
+            [0, 255].map(|v| image::Frame::new(RgbaImage::from_pixel(4, 4, [v, v, v, 255].into())));
+        image::codecs::gif::GifEncoder::new(&mut gif)
+            .encode_frames(frames)
+            .unwrap();
+        let file = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(file.path(), gif).unwrap();
+        let count = |forever| {
+            let (say, frames) = futures::channel::mpsc::channel(AHEAD);
+            let path = file.path().to_path_buf();
+            std::thread::spawn(move || play(&path, "gif", (4, 4), forever, say).unwrap());
+            block_on(frames.take(7).count())
+        };
+        assert_eq!((count(false), count(true)), (2, 7));
+    }
 }
