@@ -1,4 +1,4 @@
-// Measures the packaged app against the installed 1.6.0: how long each takes to open and to show its
+// Measures Muse Preview (`mac.mjs --preview`), which is the packaged app by another name, against the installed 1.6.0: how long each takes to open and to show its
 // pictures, what memory it then uses, and its size. Both open on clones of the same library, in turn.
 // Their windows show for a few seconds each time, and nothing should cover them.
 //
@@ -21,7 +21,7 @@ const work = fs.mkdtempSync(path.join(os.tmpdir(), 'muse-measure-'));
 const windows = path.join(work, 'windows');
 read('swiftc', '-O', path.join(here, 'windows.swift'), '-o', windows);
 
-const apps = { '1.6.0': '/Applications/Muse.app', '2.0': path.join(native, 'target/package/Muse.app') };
+const apps = { '1.6.0': '/Applications/Muse.app', '2.0': path.join(native, 'target/package/Muse Preview.app') };
 const rest = (ms) => new Promise((go) => { setTimeout(go, ms); });
 
 /** The app and what it started, but not the AI engine, which is the same in both. */
