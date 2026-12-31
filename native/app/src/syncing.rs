@@ -10,6 +10,7 @@ use muse_core::sync::engine::{PeerState, Status};
 
 use crate::parts::grouped;
 use crate::store::{Section, Store};
+use crate::tabbing::*;
 use crate::theme::*;
 
 pub struct SyncIndicator {
@@ -227,6 +228,7 @@ impl SyncIndicator {
                 .text_color(c(BLUE_400))
                 .child(small("Sync settings"))
         })
+        .button()
         .on_click(cx.listener(|this, _, _, cx| this.settings(cx)));
         let card = div()
             .id("syncing")
@@ -266,7 +268,11 @@ impl SyncIndicator {
         deferred(
             gpui::anchored()
                 .position(point(left, self.at.bottom() + px(8. * unit)))
-                .child(fade_in_y("sync card", card)),
+                .child(
+                    div()
+                        .part(part::SIDEBAR)
+                        .child(div().part(-1).child(fade_in_y("sync card", card))),
+                ),
         )
         .with_priority(99)
         .into_any_element()
@@ -292,6 +298,7 @@ impl Render for SyncIndicator {
         let here = cx.entity();
         let card = self.open.then(|| self.card(busy, window, cx));
         div()
+            .part(-1)
             .child(
                 div()
                     .id("sync")
@@ -311,6 +318,7 @@ impl Render for SyncIndicator {
                         .size_full(),
                     )
                     .on_hover(cx.listener(|this, hovered, _, cx| this.hovered(*hovered, cx)))
+                    .button()
                     .on_click(cx.listener(|this, _, _, cx| this.settings(cx))),
             )
             .children(card)

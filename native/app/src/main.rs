@@ -35,6 +35,7 @@ mod sidebar;
 mod similar;
 mod store;
 mod syncing;
+mod tabbing;
 mod theme;
 mod toasts;
 mod updating;

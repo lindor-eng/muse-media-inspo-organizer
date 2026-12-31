@@ -357,10 +357,12 @@ impl NewBoard {
             "Create board"
         };
         let here = cx.weak_entity();
-        let submit =
-            blue(label, ai.then_some("sparkles"), ready, window, cx).press(move |_, cx| {
+        let submit = blue(label, ai.then_some("sparkles"), ready, window, cx).press_if(
+            ready,
+            move |_, cx| {
                 here.update(cx, |this, cx| this.submit(cx)).ok();
-            });
+            },
+        );
         body()
             .gap(r(16.))
             .child(kinds)
@@ -388,6 +390,13 @@ impl NewBoard {
         .child(tiny().mt(r(10.)).mr(r(-4.)).child(hint));
 
         let here = cx.weak_entity();
+        let accurate = move |_: &mut Window, cx: &mut App| {
+            here.update(cx, |this, cx| {
+                this.accurate = !this.accurate;
+                cx.notify();
+            })
+            .ok();
+        };
         let accurate = div()
             .id("high accuracy")
             .group("high accuracy")
@@ -395,7 +404,12 @@ impl NewBoard {
             .items_start()
             .gap(r(10.))
             .cursor_pointer()
-            .child(checkbox(self.accurate).mt(r(2.)))
+            .child(
+                checkbox(self.accurate)
+                    .id("accurate")
+                    .mt(r(2.))
+                    .press(accurate.clone()),
+            )
             .child(
                 div()
                     .flex_1()
@@ -413,13 +427,7 @@ impl NewBoard {
                          (up to a minute or two) but noticeably more on-theme.",
                     )),
             )
-            .press(move |_, cx| {
-                here.update(cx, |this, cx| {
-                    this.accurate = !this.accurate;
-                    cx.notify();
-                })
-                .ok();
-            });
+            .tap(accurate);
 
         let name = labelled(
             "Board name",
@@ -645,7 +653,7 @@ impl NewBoard {
                     .p(r(4.))
                     .m(r(-4.))
                     .when(self.busy(), |close| close.opacity(0.4))
-                    .press(gone.clone()),
+                    .press_if(!self.busy(), gone.clone()),
             );
         let card = div()
             .w(r(520.))
@@ -703,7 +711,7 @@ fn labelled(
         .text_color(c(GRAY_400))
         .child(label)
         .children(more.map(|more| div().text_color(c(GRAY_600)).child(more)))
-        .press(move |window, cx| input.update(cx, |input, cx| input.focus(window, cx)));
+        .tap(move |window, cx| input.update(cx, |input, cx| input.focus(window, cx)));
     div().child(label).child(div().mt(r(6.)).child(field))
 }
 

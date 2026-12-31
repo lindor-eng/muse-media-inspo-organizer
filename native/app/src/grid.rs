@@ -5,8 +5,8 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, Bounds, Context, Entity, MouseButton, ObjectFit, Pixels, Point, ScrollHandle,
-    SharedString, Subscription, Window, canvas, div, img, prelude::*, px,
+    AnyElement, App, Bounds, Context, Entity, FocusHandle, MouseButton, ObjectFit, Pixels, Point,
+    ScrollHandle, SharedString, Subscription, Window, canvas, div, img, prelude::*, px,
 };
 use muse_core::db::images::Image;
 use muse_core::import::Progress;
@@ -16,6 +16,7 @@ use crate::input::{Input, Said};
 use crate::parts::{self, Frame, Titled as _, boxed, choice, scrollbar, slider};
 use crate::pictures::{Picture, Pictures, Wanted};
 use crate::store::{Store, View};
+use crate::tabbing::*;
 use crate::theme::*;
 use crate::toasts::SyncToast;
 
@@ -61,6 +62,8 @@ pub struct Grid {
     scroll: ScrollHandle,
     menu_scroll: ScrollHandle,
     size: Bounds<Pixels>,
+    /// The keyboard's here, which only Tab brings.
+    keys: FocusHandle,
     _watch: Vec<Subscription>,
 }
 
@@ -131,6 +134,7 @@ impl Grid {
             scroll: ScrollHandle::new(),
             menu_scroll: ScrollHandle::new(),
             size: Bounds::default(),
+            keys: cx.focus_handle().tab_stop(true),
             _watch,
         }
     }
@@ -574,6 +578,7 @@ impl Grid {
                         .child(icon("plus", 14.).text_color(gpui::white()))
                         .child("Import")
                 })
+                .button()
                 .on_click(cx.listener(|this, _, _, cx| choose_files(&this.store, cx))),
             )
     }
@@ -711,6 +716,7 @@ impl Grid {
         Some(parts::menu(
             menu.at,
             180.,
+            part::GRID_MENU,
             items,
             act(|this, _, cx| this.close_menu(cx)),
         ))
@@ -754,6 +760,7 @@ impl Grid {
                     line(format!("suggestion {name}").into())
                         .text_color(c(GRAY_300))
                         .child(name.clone())
+                        .button()
                         .on_click(cx.listener(move |this, _, _, cx| this.add_tag(&name, cx)))
                 });
                 picker.child(
@@ -776,6 +783,7 @@ impl Grid {
                         .text_color(c(BLUE_400))
                         .child(icon("plus", 10.).text_color(c(BLUE_400)))
                         .child(format!("Create \"{typed}\""))
+                        .button()
                         .on_click(cx.listener(move |this, _, _, cx| this.add_tag(&name, cx))),
                 )
             })
@@ -830,6 +838,7 @@ impl Grid {
                 })
                 .child(icon("folder_open", 10.).text_color(c(YELLOW_500)))
                 .child(board.name)
+                .button()
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let board = board.id.clone();
                     this.act(|store, ids, cx| store.move_to(ids, board, cx), cx)
@@ -951,7 +960,15 @@ impl Render for Grid {
         let here = cx.entity();
         let bar = scrollbar("grid", &self.scroll, overflows, window, cx);
         let menu = self.open_menu(window, cx);
-        div()
+        let scrolls = overflows && menu.is_none();
+        let ringed = self.keys.is_focused(window) && by_keys();
+        let reached = {
+            let (scroll, view) = (self.scroll.clone(), cx.entity_id());
+            move |cx: &mut App| parts::reached("grid", &scroll, view, cx)
+        };
+        let all = div()
+            .id("grid panel")
+            .starts(true)
             .absolute()
             .size_full()
             .flex()
@@ -1023,8 +1040,17 @@ impl Render for Grid {
                             .size_full()
                             .overflow_y_scroll()
                             .track_scroll(&self.scroll)
+                            // A browser lets the keys have what scrolls when nothing in it wants them.
+                            .when(scrolls, |grid| {
+                                let scroll = self.scroll.clone();
+                                grid.track_focus(&self.keys)
+                                    .placed()
+                                    .reveals(&scroll, reached)
+                            })
                             .child(
                                 div()
+                                    .id("canvas")
+                                    .starts(true)
                                     .relative()
                                     .w_full()
                                     .h(r(if images.is_empty() { tall } else { full }))
@@ -1033,10 +1059,15 @@ impl Render for Grid {
                                     .when(images.is_empty(), |canvas| canvas.child(nothing())),
                             ),
                     )
+                    .when(ringed, |room| {
+                        let ring = focus_ring(div().absolute().size_full()).rounded(r(2.));
+                        room.child(ring)
+                    })
                     .child(bar)
                     .child(self.synced.clone()),
             )
-            .children(menu)
+            .children(menu);
+        div().part(part::GRID).absolute().size_full().child(all)
     }
 }
 

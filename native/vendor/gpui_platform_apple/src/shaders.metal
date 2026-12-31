@@ -619,6 +619,18 @@ fragment float4 shadow_fragment(ShadowFragmentInput input [[stage_in]],
                                 [[buffer(ShadowInputIndex_Shadows)]]) {
   Shadow shadow = shadows[input.shadow_id];
 
+  // Muse: below zero, it's a line that thick round what it would have been the shadow of.
+  if (shadow.blur_radius < 0.) {
+    float width = -shadow.blur_radius;
+    Bounds_ScaledPixels inside = shadow.shape_bounds;
+    inside.origin.x += 5. * width;
+    inside.origin.y += 5. * width;
+    inside.size.width -= 10. * width;
+    inside.size.height -= 10. * width;
+    float away = quad_sdf(input.position.xy, inside, shadow.shape_corner_radii);
+    return input.color * float4(1., 1., 1., saturate(0.5 + away) * saturate(0.5 + width - away));
+  }
+
   float alpha;
   if (shadow.blur_radius == 0.) {
     float distance = quad_sdf(input.position.xy, shadow.shape_bounds,

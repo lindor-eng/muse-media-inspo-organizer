@@ -20,6 +20,7 @@ use crate::parts::{Frame, Range, boxed, grouped, scroller, select, slider_then};
 use crate::platform::{self, Day};
 use crate::store::{Section, Store};
 use crate::syncing::{GOOD, OFF, WARN, dot};
+use crate::tabbing::*;
 use crate::theme::*;
 
 const SECTIONS: [(Section, &str, &str); 6] = [
@@ -222,7 +223,7 @@ impl Row {
 
     /// Pressing the words does it as well, as a browser's `<label>` does.
     fn pressed(mut self, action: impl Fn(&mut Window, &mut App) + 'static) -> Self {
-        self.words = self.words.cursor_pointer().press(action);
+        self.words = self.words.cursor_pointer().tap(action);
         self
     }
 
@@ -442,7 +443,6 @@ impl Settings {
         if section != self.section {
             if self.section.is_none() {
                 self.scroll = ScrollHandle::new();
-                window.focus(&self.focus, cx);
             }
             self.section = section;
             match section {
@@ -875,21 +875,21 @@ impl Settings {
                     GRAY_300,
                 ))
                 .child(
-                    button("Cancel", Tone::Plain, false, window, cx).on_click(cx.listener(
-                        |this, _, _, cx| {
+                    button("Cancel", Tone::Plain, false, window, cx)
+                        .button()
+                        .on_click(cx.listener(|this, _, _, cx| {
                             this.sure = false;
                             cx.notify();
-                        },
-                    )),
+                        })),
                 )
                 .child(
-                    sure("Re-analyze", PURPLE_600, PURPLE_500).on_click(cx.listener(
-                        |this, _, _, cx| {
+                    sure("Re-analyze", PURPLE_600, PURPLE_500)
+                        .button()
+                        .on_click(cx.listener(|this, _, _, cx| {
                             (this.sure, this.started) = (false, true);
                             this.find(cx, |muse| muse.reanalyze_all(), |_, _| ());
                             cx.notify();
-                        },
-                    )),
+                        })),
                 )
         } else {
             let can = self.ai.is_some_and(|ai| ai.running) && self.count.unwrap_or(0) > 0;
@@ -906,7 +906,7 @@ impl Settings {
                 .child(words(about.into(), GRAY_400))
                 .child(update)
                 .child(redo.when(can, |redo| {
-                    redo.on_click(cx.listener(|this, _, _, cx| {
+                    redo.button().on_click(cx.listener(|this, _, _, cx| {
                         this.sure = true;
                         cx.notify();
                     }))
@@ -1259,6 +1259,7 @@ impl Settings {
         let sync = self.store.read(cx).sync.clone();
         let now = (sync.enabled && sync.paired).then(|| {
             button("Sync now", Tone::Plain, false, window, cx)
+                .button()
                 .on_click(cx.listener(|this, _, _, cx| this.sync(cx, SyncEngine::sync_now)))
                 .into_any_element()
         });
@@ -1278,7 +1279,7 @@ impl Settings {
         let mut rows = vec![
             row("Sync this library", Some(what))
                 .pressed(press.clone())
-                .with(toggle.press(press))
+                .with(toggle.press_if(!self.switching, press))
                 .build("sync"),
         ];
         if sync.enabled {
@@ -1305,7 +1306,7 @@ impl Settings {
                             .medium()
                             .text_color(c(GRAY_100))
                             .child("This Mac's name")
-                            .press(move |window, cx| {
+                            .tap(move |window, cx| {
                                 name.update(cx, |name, cx| name.focus(window, cx))
                             }),
                     )
@@ -1387,7 +1388,7 @@ impl Settings {
                 let id = mac.device_id.clone();
                 let pair = button("Pair…", Tone::Main, pairing, window, cx);
                 let pair = pair.when(!pairing, |pair| {
-                    pair.on_click(cx.listener(move |this, _, _, cx| {
+                    pair.button().on_click(cx.listener(move |this, _, _, cx| {
                         let id = id.clone();
                         this.sync(cx, move |sync| sync.pair(&id));
                     }))
@@ -1463,18 +1464,21 @@ impl Settings {
                 .child(
                     button("Cancel", Tone::Plain, false, window, cx)
                         .font_weight(gpui::FontWeight::NORMAL)
+                        .button()
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.sure = false;
                             cx.notify();
                         })),
                 )
-                .child(sure("Stop Syncing", RED_600, RED_500).on_click(cx.listener(
-                    |this, _, _, cx| {
-                        this.sure = false;
-                        this.sync(cx, SyncEngine::leave);
-                        cx.notify();
-                    },
-                )));
+                .child(
+                    sure("Stop Syncing", RED_600, RED_500)
+                        .button()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.sure = false;
+                            this.sync(cx, SyncEngine::leave);
+                            cx.notify();
+                        })),
+                );
         }
         let stop = paired.then(|| {
             hot("stop syncing", window, cx, |button, t| {
@@ -1490,6 +1494,7 @@ impl Settings {
                     .border_color(mix(ca(RED_900, 0.6), c(RED_800), t))
                     .child("Stop syncing this Mac…")
             })
+            .button()
             .on_click(cx.listener(|this, _, _, cx| {
                 this.sure = true;
                 cx.notify();
@@ -1645,6 +1650,7 @@ impl Render for Settings {
         .top(r(12.))
         .right(r(12.))
         .p(r(4.))
+        .button()
         .on_click(cx.listener(|this, _, _, cx| this.close(cx)));
         let (room, unit) = (window.viewport_size(), window.rem_size());
         let sheet = div()

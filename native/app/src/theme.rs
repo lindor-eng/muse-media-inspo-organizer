@@ -9,6 +9,7 @@ use gpui::{
 };
 
 pub use crate::palette::*;
+use crate::tabbing::Tabbed;
 
 /// CSS pixels, which the View menu's zoom makes larger or smaller.
 pub fn r(px: f32) -> Rems {
@@ -377,8 +378,19 @@ pub fn line(text: impl Into<SharedString>) -> Div {
 }
 
 /// What a button in the original has: a pointer stays an arrow, and it takes the click.
-pub trait Press: StatefulInteractiveElement + Sized {
+pub trait Press: StatefulInteractiveElement + ParentElement + Sized {
+    /// A button.
     fn press(self, action: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.button().tap(action)
+    }
+
+    /// A button that can't always be pressed, which Tab then passes by.
+    fn press_if(self, can: bool, action: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        if can { self.press(action) } else { self }
+    }
+
+    /// Something only the mouse can press.
+    fn tap(self, action: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.on_click(move |_, window, cx| {
             cx.stop_propagation();
             action(window, cx)
@@ -386,7 +398,7 @@ pub trait Press: StatefulInteractiveElement + Sized {
     }
 }
 
-impl<T: StatefulInteractiveElement> Press for T {}
+impl<T: StatefulInteractiveElement + ParentElement> Press for T {}
 
 /// 1.6.0's `animate-fade-in-y`: rises 8 into place.
 pub fn fade_in_y<E: IntoElement + 'static>(

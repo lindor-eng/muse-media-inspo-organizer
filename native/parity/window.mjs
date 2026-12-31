@@ -173,6 +173,16 @@ function same(what, files) {
   for (const f of found) console.log(`    ${f}`);
 }
 
+/** Tab led to the same things in the same order. Ours measures the inside of a border, and just the words of a field. */
+function sameWay(what, files, covered = []) {
+  const [a, b] = files.map((file) => JSON.parse(fs.readFileSync(file, 'utf-8')));
+  const near = ([x, y, w, h], [x2, y2, w2, h2]) => Math.abs(y + h / 2 - y2 - h2 / 2) < 4 && Math.max(Math.abs(x - x2), Math.abs(x + w - x2 - w2)) < (h === h2 || Math.abs(w - w2) < 4 ? 4 : 40);
+  const wrong = a.flatMap((place, n) => (covered.includes(n) || near(place, b[n]) ? [] : [`${n}: ${place.slice(0, 4).map(Math.round)} ${place[4]}, not ${b[n].map(Math.round)}`]));
+  if (wrong.length) problems.count++;
+  said(`${wrong.length ? '✗' : '✓'} ${what}: ${a.length} Tabs`);
+  for (const w of wrong.slice(0, process.env.VERBOSE ? undefined : 8)) console.log(`    ${w}`);
+}
+
 const freePort = () => new Promise((done) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => done(port)); }); });
 /** What came with Muse that a scene needs, and none of its AI. */
 const resources = path.join(work, 'resources');
@@ -244,6 +254,10 @@ async function play(scene, whole) {
         const files = ['old', 'new'].map((side) => path.join(out, `${step.about}.${side}.json`));
         await Promise.all(sides.map((s, i) => s.ask({ do: 'about', to: files[i] })));
         same(step.about, files);
+      } else if (step.tabs) {
+        const files = ['old', 'new'].map((side) => path.join(out, `${step.tabs}.${side}.json`));
+        await Promise.all(sides.map((s, i) => s.ask({ do: 'tabs', times: step.times, back: !!step.back, to: files[i] })));
+        sameWay(step.tabs, files, step.covered);
       } else if (step.shot) {
         const files = ['old', 'new'].map((side) => path.join(out, `${step.shot}.${side}.png`));
         await Promise.all(sides.map((s, i) => s.ask({ do: 'shot', to: files[i] })));

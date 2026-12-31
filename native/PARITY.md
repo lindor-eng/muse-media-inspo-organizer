@@ -31,7 +31,7 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - [x] **APP-13** Misspelled words get red dots once they're finished, until the field is left (`spelling`). S
 - [ ] **APP-14** Words set in System Settings › Keyboard › Text Replacements are offered under what's typed, and taken by going on. H
 - [x] **APP-15** What's behind a dialog is blurred, by our copy of GPUI's Mac renderer (`vendor/`). Not blurred: a playing video, what's under the length on a video's card, and the sync and help cards, which hide all but 5% of it. S 
-- [ ] **APP-16** Tab and ⇧Tab go through every button, field, slider and pop-up in the order they are on the page, with a 2 px ring, `rgb(153, 200, 255)`, once the keys are used; Space and Enter press them. A browser gives 1.6.0 this for nothing. Text fields and sliders can be reached here, buttons not yet. The scene `tabbing`, with `VERBOSE=1`, lists what 1.6.0 goes through. S
+- [x] **APP-16** Tab and ⇧Tab go through every button, field, slider and pop-up in the order they are on the page, with a 2 px ring, `rgb(153, 200, 255)`, once the keys are used; Space and Enter press them, Space, ↑ and ↓ open pop-ups, and what Tab comes to is scrolled into view. A browser gives 1.6.0 this for nothing. The scenes from `tabbing` to `pressing` go through both apps; ⇧Tab only in the main window, and pop-ups only up to the computer's own menu. Still to do on Windows: the half of the ring that's outside (`shadow_fragment` in our copy of GPUI's Mac renderer). S
 
 ## 2. Library and database (`main/database/`)
 
@@ -185,7 +185,7 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - [ ] **FOC-07** Details: colours, title, alt text, tags with 8 suggestions, facts, Trash, Restore, Delete. S H
 - [x] **FOC-08** Similar strip: percentages, stacked back thumbnail, loading and empty messages, click to open. S
 - [ ] **FOC-09** Strip controls: lens, Colors, Max suggestions; remembered; opening them never resets the lens. S H 
-- [x] **FOC-10** A slider that has been clicked has the keyboard: = and − do nothing, and a field that was open closes (`more-details`). Its ring is part of APP-16. S
+- [x] **FOC-10** A slider that has been clicked has the keyboard: = and − do nothing, and a field that was open closes (`more-details`). So has a video's button or line, whose controls stay for Tab but not for a click (`video-clicked` to `video-leaving`). S
 
 ## 14. Dialogs and toasts (`R/layout/`)
 

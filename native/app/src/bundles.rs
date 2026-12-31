@@ -16,6 +16,7 @@ use crate::dialogs::{away, backdrop, checkbox, progress_bar};
 use crate::pictures::{Picture, Pictures, Wanted};
 use crate::platform;
 use crate::store::Store;
+use crate::tabbing::*;
 use crate::theme::*;
 
 enum Export {
@@ -194,6 +195,7 @@ impl Bundles {
             .max_w(r(360.))
             .child(body);
         let place = div()
+            .part(part::DIALOGS)
             .absolute()
             .left(self.over.left())
             .w(self.over.size.width)
@@ -443,6 +445,14 @@ impl Bundles {
                 .child("Cancel import")
         });
         let here_too = here.clone();
+        let to_rest = move |_: &mut Window, cx: &mut gpui::App| {
+            here_too
+                .update(cx, |this, cx| {
+                    this.to_rest = !this.to_rest;
+                    cx.notify();
+                })
+                .ok();
+        };
         div()
             .child(
                 div()
@@ -473,6 +483,8 @@ impl Bundles {
             )
             .child(
                 div()
+                    .id("both")
+                    .starts_here()
                     .flex()
                     .gap(r(16.))
                     .px(r(20.))
@@ -495,20 +507,15 @@ impl Bundles {
                         .xs()
                         .text_color(c(GRAY_400))
                         .cursor_pointer()
-                        .child(checkbox(self.to_rest))
+                        .child(checkbox(self.to_rest).id("rest").press(to_rest.clone()))
                         .child(rest)
-                        .press(move |_, cx| {
-                            here_too
-                                .update(cx, |this, cx| {
-                                    this.to_rest = !this.to_rest;
-                                    cx.notify();
-                                })
-                                .ok();
-                        }),
+                        .tap(to_rest),
                 ),
             )
             .child(
                 div()
+                    .id("choices")
+                    .starts_here()
                     .flex()
                     .items_center()
                     .justify_end()

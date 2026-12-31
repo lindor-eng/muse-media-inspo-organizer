@@ -12,6 +12,7 @@ use muse_core::media;
 use crate::input::{Input, Said};
 use crate::parts::{Frame, Titled as _, boxed, scroller};
 use crate::store::{Shown, Store};
+use crate::tabbing::*;
 use crate::theme::*;
 
 pub const WIDTH: f32 = 288.;
@@ -431,7 +432,8 @@ impl Details {
                                 .text_color(c(GRAY_600))
                                 .group_hover("remove", |x| x.text_color(c(RED_400))),
                         )
-                        .press(move |_, cx| {
+                        // Only there while it's pointed at.
+                        .tap(move |_, cx| {
                             store.update(cx, |store, cx| {
                                 store.remove_tag(id.clone(), tag.clone(), cx)
                             })
@@ -520,7 +522,13 @@ impl Details {
                 store.update(cx, |store, cx| what(store, vec![id.clone()], cx))
             }
         };
-        let buttons = div().px(r(16.)).pb(r(16.)).flex().flex_col().gap(r(8.));
+        let buttons = div()
+            .part(2)
+            .px(r(16.))
+            .pb(r(16.))
+            .flex()
+            .flex_col()
+            .gap(r(8.));
         if image.is_trashed {
             buttons
                 .child(
@@ -585,8 +593,11 @@ impl Render for Details {
             .child(self.actions(&image));
         let scroll = self.scroll.clone();
         // It takes up room as it comes, and travels the same way again, as 1.6.0's did.
-        div().flex_none().h_full().w(r(WIDTH * part)).child(
+        let place = div().part(part::DETAILS).flex_none().h_full();
+        place.w(r(WIDTH * part)).child(
             div()
+                .id("details panel")
+                .starts(false)
                 .absolute()
                 .top_0()
                 .right(r(-2. * WIDTH * (1. - part)))

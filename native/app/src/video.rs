@@ -12,12 +12,18 @@ use gpui::{
 
 use crate::parts::while_held;
 use crate::platform::Clip;
+use crate::tabbing::*;
 use crate::theme::*;
 
 /// How long the controls stay once the mouse stops.
 const STAY: Duration = Duration::from_millis(2500);
 /// Across, for the round thing a line is dragged by.
 const HANDLE: f32 = 12.;
+/// Along each side of a button, and how high the line for the time is below them.
+const BOX: f32 = 48.;
+const BELOW: f32 = 23.5;
+/// Behind a button.
+const PILL: u32 = 0x212121b7;
 const FADE: Duration = Duration::from_millis(200);
 /// How dark it is behind the controls, by points from the bottom.
 const SHADE: [(f32, f32); 12] = [
@@ -72,10 +78,13 @@ pub struct Player {
     hide: Task<()>,
     full: Option<Full>,
     focus: FocusHandle,
-    /// The line last dragged, which the arrow keys then move.
-    steering: Option<Held>,
-    /// Shown round it once the keyboard has been used.
-    ringed: bool,
+    sound: FocusHandle,
+    /// The sound's line and the time's.
+    lines: [FocusHandle; 2],
+    /// Tab came here, which keeps the controls until something's clicked.
+    kept: bool,
+    /// Has the keyboard after a control that's no longer there.
+    nowhere: FocusHandle,
 }
 
 /// 0:07 of 1:15, or 00:07 of 12:30.
@@ -88,6 +97,20 @@ fn clock(seconds: f64, of: f64) -> String {
         600.. => format!("{:02}:{s:02}", at / 60),
         _ => format!("{}:{s:02}", at / 60),
     }
+}
+
+/// The ring round one of the controls, cut off below, and this far above.
+fn square(above: f32) -> gpui::Div {
+    let ring = div().absolute().top(r(above)).bottom_0();
+    let ring = ring.left(r(3.)).right(r(3.)).rounded(r(2.));
+    div()
+        .absolute()
+        .top(r(-above))
+        .bottom_0()
+        .left(r(-3.))
+        .right(r(-3.))
+        .overflow_hidden()
+        .child(focus_ring(ring))
 }
 
 impl Player {
@@ -162,9 +185,11 @@ impl Player {
             on_controls: false,
             hide: Task::ready(()),
             full: None,
-            focus: cx.focus_handle(),
-            ringed: false,
-            steering: None,
+            focus: cx.focus_handle().tab_stop(true),
+            sound: cx.focus_handle(),
+            lines: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
+            kept: false,
+            nowhere: cx.focus_handle(),
         }
     }
 
@@ -277,32 +302,29 @@ impl Player {
         }
     }
 
-    /// ← → once the time has been dragged. Whether they were for this.
+    /// ← → for the line with the keyboard. Whether there is one.
     pub fn nudge(&mut self, by: isize, window: &Window, cx: &mut Context<Self>) -> bool {
-        let steering = self.steering.filter(|_| self.focus.is_focused(window));
-        match steering {
-            None => return false,
-            Some(Held::Volume) => self.set_sound(self.volume + by as f32 * 0.05, false, cx),
-            Some(Held::Time { .. }) => {
-                let at = self.position();
-                let Some(clip) = self.working() else {
-                    return true;
-                };
-                let length = clip.length().unwrap_or(0.);
-                // A hundredth of it, as sliders go.
-                let to = (at + by as f64 * length / 100.).clamp(0., (length - 0.05).max(0.));
-                clip.seek(to, false);
-                self.sought = Some((to, Instant::now()));
-                self.stir(cx);
-            }
+        if self.lines[0].is_focused(window) {
+            self.set_sound(self.volume + by as f32 * 0.05, false, cx);
+            return true;
         }
-        self.ringed = true;
+        if !self.lines[1].is_focused(window) {
+            return false;
+        }
+        let at = self.position();
+        if let Some(clip) = self.working() {
+            let length = clip.length().unwrap_or(0.);
+            // A hundredth of it, as sliders go.
+            let to = (at + by as f64 * length / 100.).clamp(0., (length - 0.05).max(0.));
+            clip.seek(to, false);
+            self.sought = Some((to, Instant::now()));
+            self.stir(cx);
+        }
         true
     }
 
     fn grab(&mut self, at: Point<Pixels>, held: Held, cx: &mut Context<Self>) {
         self.held = Some(held);
-        self.steering = Some(held);
         if let (Held::Time { .. }, Some(clip)) = (held, self.working()) {
             clip.set_playing(false);
         }
@@ -324,36 +346,63 @@ impl Player {
 
     fn key(&mut self, event: &KeyDownEvent, window: &Window, cx: &mut Context<Self>) {
         match event.keystroke.key.as_str() {
-            "space" => self.toggle(cx),
+            // A button is pressed by it instead.
+            "space" if self.focus.is_focused(window) => self.toggle(cx),
             "up" if self.nudge(1, window, cx) => {}
             "down" if self.nudge(-1, window, cx) => {}
             _ => return,
         }
-        self.ringed = true;
         cx.stop_propagation();
     }
 
+    /// The mouse reaches all of its square, of which a circle can be seen.
     fn button(
         &self,
         name: &'static str,
         picture: &str,
+        circle: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
         pressed: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
-    ) -> gpui::Stateful<gpui::Div> {
-        div()
+    ) -> gpui::Div {
+        let state = window.use_keyed_state(name, cx, |_, cx| cx.focus_handle().tab_stop(true));
+        let handle = state.read(cx).clone();
+        let here = handle.is_focused(window);
+        let button = div()
             .id(name)
-            .absolute()
-            .size(r(36.))
-            .rounded_full()
+            .group(name)
+            .key_context("Button")
+            .track_focus(&handle)
+            .placed()
+            .size_full()
             .flex()
             .items_center()
             .justify_center()
-            .child(icon(picture, 20.).text_color(gpui::white()))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 pressed(this, window, cx);
             }))
+            .child(
+                div()
+                    .size(r(36.))
+                    .rounded_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .when(circle, |round| {
+                        round
+                            .when(here, |round| round.bg(gpui::rgba(PILL)))
+                            .group_hover(name, |round| round.bg(gpui::rgba(PILL)))
+                    })
+                    .child(icon(picture, 20.).text_color(gpui::white())),
+            )
+            .children((here && by_keys()).then(|| square(0.)));
+        // The video would take the keyboard after it otherwise.
+        div()
+            .absolute()
+            .size(r(BOX))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(button)
     }
 
     /// A line to drag along. It has a handle while the mouse is there.
@@ -367,7 +416,10 @@ impl Player {
     ) -> gpui::Stateful<gpui::Div> {
         let which = usize::from(held == Held::Volume);
         let over = window.use_keyed_state(name, cx, |_, _| false);
+        let focused = self.lines[1 - which].is_focused(window);
+        let ringed = focused && by_keys();
         let reached = *over.read(cx)
+            || focused
             || self
                 .held
                 .is_some_and(|now| (now == Held::Volume) == (held == Held::Volume));
@@ -383,10 +435,10 @@ impl Player {
         };
         div()
             .id(name)
+            .track_focus(&self.lines[1 - which])
+            .placed()
             .absolute()
-            .h(r(16.))
             .flex()
-            .items_center()
             .on_hover(move |hovered, _, cx| {
                 over.update(cx, |over, cx| {
                     *over = *hovered;
@@ -397,18 +449,38 @@ impl Player {
                 MouseButton::Left,
                 cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    this.ringed = false;
-                    window.focus(&this.focus, cx);
+                    window.focus(&this.lines[1 - which], cx);
                     this.grab(event.position, held, cx);
                 }),
             )
             // Letting go here is not a click on the picture.
             .on_click(|_, _, cx| cx.stop_propagation())
+            .children(ringed.then(|| square(if held == Held::Volume { 0. } else { 3. })))
             .child(
                 div()
                     .relative()
                     .w_full()
                     .h(r(4.))
+                    .when(ringed && held != Held::Volume, |track| {
+                        // It goes over the handle as well, which sticks out of the top.
+                        let handle = div().absolute().left(relative(part)).size(r(HANDLE));
+                        let along = div()
+                            .absolute()
+                            .top(r(8.))
+                            .left(r(16.))
+                            .right(r(16. + HANDLE))
+                            .child(focus_ring(handle.rounded(r(2.))));
+                        track.child(
+                            div()
+                                .absolute()
+                                .top(r(-12.))
+                                .h(r(11.))
+                                .left(r(-16.))
+                                .right(r(-16.))
+                                .overflow_hidden()
+                                .child(along),
+                        )
+                    })
                     .child(
                         canvas(
                             move |bounds, _, cx| {
@@ -449,9 +521,8 @@ impl Player {
         let length = self.working().and_then(Clip::length).unwrap_or(0.);
         let at = self.position().min(length);
         let louder = window.use_keyed_state("over the volume", cx, |_, _| false);
-        let sounding = *louder.read(cx) || self.held == Some(Held::Volume);
-        let pill = gpui::Hsla::from(gpui::rgba(0x212121b7));
-        let dark = move |button: gpui::Stateful<gpui::Div>| button.hover(move |look| look.bg(pill));
+        let heard = self.sound.contains_focused(window, cx);
+        let sounding = *louder.read(cx) || self.held == Some(Held::Volume) || heard;
         let shade = SHADE.windows(2).map(|pair| {
             let [(low, darker), (high, lighter)] = [pair[0], pair[1]];
             div()
@@ -486,6 +557,7 @@ impl Player {
             .right_0()
             .bottom_0()
             .h(r(109.))
+            .overflow_hidden()
             .children(shade)
             .child(
                 div()
@@ -500,20 +572,6 @@ impl Player {
                         cx.notify();
                     }))
                     .child(
-                        dark(self.button(
-                            "play",
-                            if self.playing {
-                                "video_pause"
-                            } else {
-                                "video_play"
-                            },
-                            cx,
-                            |this, _, cx| this.toggle(cx),
-                        ))
-                        .left(r(6.))
-                        .bottom(r(29.5)),
-                    )
-                    .child(
                         div()
                             .absolute()
                             .left(r(48.))
@@ -524,60 +582,89 @@ impl Player {
                             .text_color(gpui::white())
                             .child(format!("{} / {}", clock(at, length), clock(length, length))),
                     )
+                    .child({
+                        let picture = if self.playing {
+                            "video_pause"
+                        } else {
+                            "video_play"
+                        };
+                        self.button("play", picture, true, window, cx, |this, _, cx| {
+                            this.toggle(cx)
+                        })
+                        .left_0()
+                        .bottom(r(BELOW))
+                    })
                     .child(
                         div()
                             .id("sound")
+                            .track_focus(&self.sound)
                             .absolute()
-                            .right(r(54.))
-                            .bottom(r(29.5))
-                            .h(r(36.))
-                            .w(r(if sounding { 112. } else { 36. }))
-                            .rounded_full()
-                            .when(sounding, |sound| sound.bg(pill))
+                            .right(r(BOX))
+                            .bottom(r(BELOW))
+                            .h(r(BOX))
+                            .w(r(if sounding { 118. } else { BOX }))
                             .on_hover(move |over, _, cx| {
                                 louder.update(cx, |louder, cx| {
                                     *louder = *over;
                                     cx.notify();
                                 })
                             })
-                            .when(sounding, |pill| {
+                            .when(sounding, |sound| {
+                                sound.child(
+                                    div()
+                                        .absolute()
+                                        .top(r(6.))
+                                        .right(r(6.))
+                                        .h(r(36.))
+                                        .w(r(112.))
+                                        .rounded_full()
+                                        .bg(gpui::rgba(PILL)),
+                                )
+                            })
+                            .child({
+                                // There for Tab to come to even while it can't be seen.
                                 let track = self.track("volume", volume, Held::Volume, window, cx);
-                                pill.child(track.left(r(16.)).w(r(52.)).top(r(10.)))
+                                let track = track.right(r(BOX)).top_0().h(r(BOX)).items_center();
+                                if sounding {
+                                    track.w(r(52.))
+                                } else {
+                                    track.w_0().opacity(0.)
+                                }
                             })
                             .child(
-                                self.button("mute", sound, cx, |this, _, cx| this.toggle_sound(cx))
-                                    .right(r(0.))
-                                    .top_0(),
+                                self.button("mute", sound, false, window, cx, |this, _, cx| {
+                                    this.toggle_sound(cx)
+                                })
+                                .right_0()
+                                .top_0(),
                             ),
                     )
-                    .child(
-                        dark(self.button(
+                    .child({
+                        let picture = if self.full.is_some() {
+                            "video_window"
+                        } else {
+                            "video_full"
+                        };
+                        self.button(
                             "full screen",
-                            if self.full.is_some() {
-                                "video_window"
-                            } else {
-                                "video_full"
-                            },
-                            cx,
-                            |this, window, cx| this.toggle_full(window, cx),
-                        ))
-                        .right(r(6.))
-                        .bottom(r(29.5)),
-                    )
-                    .child(
-                        self.track(
-                            "time",
-                            part,
-                            Held::Time {
-                                playing: self.playing,
-                            },
+                            picture,
+                            true,
                             window,
                             cx,
+                            |this, window, cx| this.toggle_full(window, cx),
                         )
-                        .left(r(16.))
-                        .right(r(16.))
-                        .bottom(r(13.5)),
-                    ),
+                        .right_0()
+                        .bottom(r(BELOW))
+                    })
+                    .child({
+                        let playing = self.playing;
+                        self.track("time", part, Held::Time { playing }, window, cx)
+                            .left_0()
+                            .right_0()
+                            .bottom_0()
+                            .h(r(BELOW))
+                            .px(r(16.))
+                    }),
             )
             .into_any_element()
     }
@@ -601,7 +688,9 @@ impl Render for Player {
         let working = self.working().is_some();
         let showing = self.working().is_some_and(Clip::showing);
         let moved = self.stirred.is_some_and(|when| when.elapsed() < STAY);
-        let wanted = !self.playing || !showing || moved || self.on_controls || self.held.is_some();
+        let keyed = self.kept && self.focus.contains_focused(window, cx);
+        let wanted =
+            !self.playing || !showing || moved || self.on_controls || self.held.is_some() || keyed;
         let seen = ease_to(
             "controls",
             if wanted { 1. } else { 0. },
@@ -623,12 +712,24 @@ impl Render for Player {
         let here = cx.weak_entity();
         let gone = here.clone();
         let last = std::rc::Rc::new(std::cell::Cell::new(None));
+        let inside = self.focus.contains_focused(window, cx) && !self.focus.is_focused(window);
+        if seen == 0. && inside && !self.nowhere.is_focused(window) {
+            window.focus(&self.nowhere, cx);
+        }
         let controls = (seen > 0.).then(|| self.controls(window, cx));
         div()
             .id("video")
             .track_focus(&self.focus)
+            .placed()
+            .on_action(cx.listener(|this, _: &Reveal, _, cx| {
+                cx.propagate();
+                this.kept = true;
+                cx.notify();
+            }))
+            .capture_any_mouse_down(cx.listener(|this, _, _, _| this.kept = false))
             .relative()
             .size_full()
+            .child(div().track_focus(&self.nowhere))
             .on_key_down(cx.listener(|this, event, window, cx| this.key(event, window, cx)))
             .children(self.working().map(Clip::view))
             .child(
@@ -648,8 +749,9 @@ impl Render for Player {
                         }))
                     })
                     .on_mouse_move(cx.listener(|this, _, _, cx| this.stir(cx)))
-                    .on_hover(cx.listener(|this, over: &bool, _, cx| {
-                        if !over {
+                    .on_hover(cx.listener(|this, over: &bool, window, cx| {
+                        // GPUI says so of any key as well.
+                        if !over && !window.last_input_was_keyboard() {
                             this.stirred = None;
                             cx.notify();
                         }
@@ -657,8 +759,6 @@ impl Render for Player {
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _, window, cx| {
-                            this.ringed = false;
-                            this.steering = None;
                             window.focus(&this.focus, cx);
                         }),
                     )
@@ -709,7 +809,7 @@ impl Render for Player {
                         .border_color(c(GRAY_950)),
                 )
             })
-            .when(self.ringed && self.focus.is_focused(window), |video| {
+            .when(by_keys() && self.focus.is_focused(window), |video| {
                 video.child(
                     div()
                         .absolute()

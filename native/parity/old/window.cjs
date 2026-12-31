@@ -126,12 +126,14 @@ const does = {
     fs.writeFileSync(to, JSON.stringify({ size: window.getSize(), least: window.getMinimumSize(), title: window.getTitle(), menus: tree(Menu.getApplicationMenu()) }, null, 1));
   },
   // What has the keyboard, from Tab to Tab.
-  tabs: async ({ times }) => {
+  tabs: async ({ times, back, to }) => {
+    const places = [];
     for (let n = 0; n < times; n++) {
-      press('tab');
+      press('tab', back ? ['shift'] : []);
       await sleep(40);
-      process.stderr.write(`${n} ${await window.webContents.executeJavaScript(`(() => { const e = document.activeElement; const r = e.getBoundingClientRect(); return [e.tagName, (e.title || e.getAttribute('aria-label') || e.textContent || e.placeholder || e.type).slice(0, 40), [r.x, r.y, r.width, r.height].map(Math.round).join(), e.matches(':focus-visible'), getComputedStyle(e).outline].join(' | '); })()`)}\n`);
+      places.push(await window.webContents.executeJavaScript(`(() => { const e = document.activeElement; const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height, [e.tagName, (e.title || e.getAttribute('aria-label') || e.textContent || e.placeholder || e.type || '').slice(0, 40), getComputedStyle(e).outline].join(' | ')]; })()`));
     }
+    require('node:fs').writeFileSync(to, JSON.stringify(places));
   },
   close: () => window.close(),
   // Its icon in the Dock is clicked.

@@ -10,6 +10,7 @@ use gpui::{
 };
 use muse_core::Muse;
 
+use crate::tabbing::*;
 use crate::theme::*;
 
 /// Runs `work` away from the window. The steps it goes through come first, then how it ended.
@@ -73,10 +74,12 @@ pub fn backdrop(
                     behind.on_mouse_down(MouseButton::Left, move |_, window, cx| gone(window, cx))
                 })
                 .child(
-                    div()
-                        .occlude()
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .child(dialog),
+                    div().part(part::DIALOGS + order as isize).child(
+                        div()
+                            .occlude()
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .child(div().id("dialog").starts(false).child(dialog)),
+                    ),
                 ),
         ),
     )

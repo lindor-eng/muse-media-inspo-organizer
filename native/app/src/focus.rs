@@ -19,6 +19,7 @@ use crate::parts::{self, slider, while_held};
 use crate::pictures::{Picture, Pictures, Wanted};
 use crate::similar::Strip;
 use crate::store::Store;
+use crate::tabbing::*;
 use crate::theme::*;
 use crate::video::Player;
 
@@ -544,6 +545,7 @@ impl Render for Focus {
                 deferred(
                     anchored().position(Point::default()).child(
                         div()
+                            .part(part::OPEN)
                             .w(whole.width)
                             .h(whole.height)
                             .bg(gpui::black())
@@ -673,10 +675,9 @@ impl Render for Focus {
         };
         let header: Option<AnyElement> =
             (!closing).then(|| self.header(&image, target, window, cx).into_any_element());
-        div()
-            .absolute()
-            .top_0()
-            .left_0()
+        let main = div()
+            .id("open")
+            .starts(false)
             .size_full()
             .flex()
             .flex_col()
@@ -711,6 +712,7 @@ impl Render for Focus {
                                 .child("Copied to clipboard"),
                         )),
                 )
-            })
+            });
+        div().part(part::OPEN).absolute().size_full().child(main)
     }
 }

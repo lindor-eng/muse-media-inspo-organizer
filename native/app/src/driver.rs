@@ -11,9 +11,10 @@ use anyhow::{Context as _, Result, bail};
 use futures::StreamExt as _;
 use futures::channel::mpsc;
 use gpui::{
-    App, AsyncApp, ClipboardItem, Image, ImageFormat, Keystroke, Modifiers, ModifiersChangedEvent,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, OperatingSystem, Pixels,
-    PlatformInput, Point, ScrollDelta, ScrollEvent, WindowHandle, point, px,
+    App, AsyncApp, ClipboardItem, Image, ImageFormat, KeyUpEvent, Keystroke, Modifiers,
+    ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    OperatingSystem, Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent, WindowHandle, point,
+    px,
 };
 use muse_core::updates::Update;
 use muse_core::{Event, Work};
@@ -58,6 +59,13 @@ enum Step {
     Type {
         text: String,
     },
+    /// Presses Tab so many times, and says where each one led.
+    Tabs {
+        times: usize,
+        #[serde(default)]
+        back: bool,
+        to: PathBuf,
+    },
     /// Holds or lets go of keys: `cmd`.
     Hold {
         keys: String,
@@ -87,11 +95,13 @@ enum Step {
         #[serde(default)]
         file: Option<PathBuf>,
     },
-    /// Clicks a pop-up menu's button and chooses this one of them.
+    /// Clicks a pop-up menu's button, or presses this key, and chooses this one of them.
     Choose {
         x: f32,
         y: f32,
         n: usize,
+        #[serde(default)]
+        key: Option<String>,
     },
     /// A menu item, and the file it asks for if it does.
     Menu {
@@ -354,6 +364,20 @@ impl Driver {
                     )?;
                 }
             }
+            Step::Tabs { times, back, to } => {
+                let mut places = vec![];
+                for _ in 0..times {
+                    let key = if back { "shift-tab" } else { "tab" };
+                    let key = Keystroke::parse_with_os(key, OperatingSystem::Mac)
+                        .map_err(|e| anyhow::anyhow!(e.to_string()))?;
+                    self.press(key, cx)?;
+                    self.frame(cx)?;
+                    let place = cx.update(crate::tabbing::place).unwrap_or_default();
+                    let (at, size) = (place.origin, place.size);
+                    places.push([at.x, at.y, size.width, size.height].map(f32::from));
+                }
+                std::fs::write(to, serde_json::to_string(&places)?)?;
+            }
             Step::Hold { keys } => {
                 self.held = match keys.as_str() {
                     "" => Modifiers::default(),
@@ -422,8 +446,13 @@ impl Driver {
                     .update(cx, |shell, _, cx| shell.pasted(&copied, cx))?;
                 self.frame(cx)?;
             }
-            Step::Choose { x, y, n } => {
+            Step::Choose { x, y, n, key } => {
                 crate::platform::will_choose(n);
+                if let Some(key) = key {
+                    let key = Keystroke::parse_with_os(&key, OperatingSystem::Mac)
+                        .map_err(|e| anyhow::anyhow!(e.to_string()))?;
+                    return self.press(key, cx);
+                }
                 let press = MouseDownEvent {
                     button: MouseButton::Left,
                     position: at(x, y),
@@ -519,7 +548,9 @@ impl Driver {
 
     fn press(&self, key: Keystroke, cx: &mut AsyncApp) -> Result<()> {
         gpui::AnyWindowHandle::from(self.window).update(cx, |_, window, cx| {
-            window.dispatch_keystroke(key, cx);
+            window.dispatch_keystroke(key.clone(), cx);
+            // Which is when a button takes it as pressed.
+            window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke: key }), cx);
         })?;
         self.frame(cx)
     }

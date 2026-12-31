@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, Bounds, Context, DragMoveEvent, ElementId,
-    Entity, MouseButton, PathBuilder, Pixels, Point, ScrollHandle, SharedString, Stateful,
-    Subscription, Window, anchored, canvas, deferred, div, point, prelude::*, px,
+    Entity, FocusHandle, MouseButton, PathBuilder, Pixels, Point, ScrollHandle, SharedString,
+    Stateful, Subscription, Window, anchored, canvas, deferred, div, point, prelude::*, px,
 };
 use muse_core::db::{
     folders::{self, Folder},
@@ -17,6 +17,7 @@ use crate::input::{Input, Said};
 use crate::parts::{self, Titled as _, choice};
 use crate::store::{Store, View};
 use crate::syncing::SyncIndicator;
+use crate::tabbing::*;
 use crate::theme::*;
 
 /// A row of the lists.
@@ -85,6 +86,7 @@ pub struct Sidebar {
     /// Rows on their way to a new place: how far off they started, and when.
     sliding: HashMap<String, (f32, Instant)>,
     help: (bool, bool),
+    help_keys: FocusHandle,
     help_at: Bounds<Pixels>,
     resizing: bool,
     scroll: ScrollHandle,
@@ -104,7 +106,16 @@ fn stagger(rows: usize) -> f32 {
 impl Sidebar {
     pub fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let name = cx.new(|cx| Input::new("", window, cx));
+        let help_keys = cx.focus_handle().tab_stop(true);
         let _watch = vec![
+            cx.on_focus(&help_keys, window, |this, _, cx| {
+                this.help.0 = true;
+                cx.notify();
+            }),
+            cx.on_blur(&help_keys, window, |this, _, cx| {
+                this.help = (false, false);
+                cx.notify();
+            }),
             cx.observe(&store, |_, _, cx| cx.notify()),
             cx.subscribe(&name, |this, _, said, cx| match said {
                 Said::Enter | Said::Left => this.rename(cx),
@@ -132,6 +143,7 @@ impl Sidebar {
             reorder: None,
             sliding: HashMap::new(),
             help: (false, false),
+            help_keys,
             help_at: Bounds::default(),
             resizing: false,
             scroll: ScrollHandle::new(),
@@ -366,6 +378,7 @@ impl Sidebar {
             .child(icon(picture, 14.).text_color(c(color)))
             .child(div().flex_1().child(label))
             .child(self.count(count))
+            .button()
             .on_click(cx.listener(move |this, _, _, cx| this.show(view.clone(), cx)))
     }
 
@@ -447,6 +460,7 @@ impl Sidebar {
                                 )
                                 .text_color(c(GRAY_500)),
                             )
+                            .button()
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
                                 if !this.opened.remove(&toggled) {
@@ -487,6 +501,7 @@ impl Sidebar {
                     cx.notify();
                 }),
             )
+            .button()
             .on_click(cx.listener(move |this, _, _, cx| this.show(View::Board(shown.clone()), cx)));
 
         let measured = id.clone();
@@ -554,6 +569,7 @@ impl Sidebar {
             })
             .child(spaced(&label.to_uppercase(), 0.6))
             .child(turned(icon("chevron_down", 12.), turn).text_color(color))
+            .button()
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.store
                     .update(cx, |store, cx| store.set_choices(toggle, cx))
@@ -796,7 +812,7 @@ impl Sidebar {
         } else {
             140.
         };
-        Some(parts::menu(*at, width, items, close))
+        Some(parts::menu(*at, width, part::SIDEBAR_MENU, items, close))
     }
 
     fn header(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -831,6 +847,7 @@ impl Sidebar {
                 button("settings", "settings", window, cx)
                     .mr(r(10.))
                     .title("Settings (⌘,)")
+                    .button()
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.store
                             .update(cx, |store, cx| store.open_settings(None, cx))
@@ -844,7 +861,11 @@ impl Sidebar {
                         this.help.0 = *hovered;
                         cx.notify()
                     }))
-                    .child(button("help icon", "help_circle", window, cx))
+                    .child(
+                        button("help icon", "help_circle", window, cx)
+                            .button()
+                            .track_focus(&self.help_keys),
+                    )
                     .child(
                         canvas(
                             move |bounds, _, cx| here.update(cx, |this, _| this.help_at = bounds),
@@ -947,6 +968,7 @@ impl Render for Sidebar {
                     .child(div().size(r(10.)).rounded_full().flex_none().bg(dot))
                     .child(line(tag.name).flex_1())
                     .child(self.count(tag.image_count.unwrap_or(0)))
+                    .button()
                     .on_click(
                         cx.listener(move |this, _, _, cx| this.show(View::Tag(id.clone()), cx)),
                     );
@@ -974,6 +996,7 @@ impl Render for Sidebar {
         let header = self.header(window, cx);
         let plus = div()
             .id("new board")
+            .rounded(r(4.))
             .group("plus")
             .p(r(2.))
             .mr(r(-6.))
@@ -982,6 +1005,7 @@ impl Render for Sidebar {
                     .text_color(c(GRAY_500))
                     .group_hover("plus", |plus| plus.text_color(c(GRAY_300))),
             )
+            .button()
             .on_click(cx.listener(|this, _, _, cx| {
                 this.store.update(cx, |store, cx| {
                     store.new_board = true;
@@ -990,6 +1014,8 @@ impl Render for Sidebar {
             }));
 
         div()
+            .id("sidebar panel")
+            .starts(false)
             .relative()
             .w(r(choices.sidebar_width))
             .h_full()

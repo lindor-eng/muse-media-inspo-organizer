@@ -22,6 +22,7 @@ use crate::platform::{self, Drag, is_address};
 use crate::settings::Settings;
 use crate::sidebar::Sidebar;
 use crate::store::Store;
+use crate::tabbing::*;
 use crate::theme::*;
 use crate::toasts::AiToast;
 use crate::updating::Updating;
@@ -61,6 +62,11 @@ impl Shell {
                 if window.window_handle().window_id() == window_id {
                     here.update(cx, |this, cx| this.key(event, window, cx)).ok();
                 }
+            }),
+            // What had the keyboard has gone, such as a dialog that was closed.
+            cx.on_focus_lost(window, |this, window, cx| {
+                let near = window.focus_lost_restore_target(cx);
+                window.focus(&near.unwrap_or_else(|| this.focus.clone()), cx);
             }),
             cx.observe_window_activation(window, |this, window, cx| {
                 if !window.is_window_active() {
@@ -126,6 +132,9 @@ impl Shell {
 
     fn key(&mut self, event: &KeystrokeEvent, window: &mut Window, cx: &mut Context<Self>) {
         let pressed = &event.keystroke;
+        if !(pressed.modifiers.platform || pressed.modifiers.control || pressed.modifiers.alt) {
+            used(true, window);
+        }
         if pressed.key == "escape" {
             // Only that, as the browser kept this one to itself.
             if self.open.update(cx, |open, cx| open.leave_full(window, cx)) {
@@ -165,11 +174,21 @@ impl Shell {
             return;
         }
         let held = pressed.modifiers;
+        if pressed.key == "tab" && !held.platform && !held.control && !held.alt {
+            cx.stop_propagation();
+            go(held.shift, window, cx);
+            return;
+        }
+        if pressed.key == "space" && Self::has_keys("Button", window) {
+            return;
+        }
         if held.platform
             || held.control
             || held.alt
             || Self::has_keys("Text", window)
             || Self::has_keys("Slider", window)
+            || (Self::has_keys("Select", window)
+                && ["space", "up", "down"].contains(&pressed.key.as_str()))
             || self.store.read(cx).open.is_some()
         {
             return;
@@ -288,6 +307,7 @@ impl Render for Shell {
             .text_color(c(GRAY_200))
             .font_family(".SystemUIFont")
             .base()
+            .child(mouse_used())
             .on_modifiers_changed(cx.listener(|this, event: &ModifiersChangedEvent, _, cx| {
                 let down = event.modifiers.platform || event.modifiers.control;
                 this.grid.update(cx, |grid, cx| grid.set_picking(down, cx));
@@ -303,7 +323,13 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &input::Copy, _, cx| {
                 this.open.update(cx, |open, cx| open.copy(cx));
             }))
-            .child(self.sidebar.clone())
+            .child(
+                div()
+                    .part(part::SIDEBAR)
+                    .flex_none()
+                    .h_full()
+                    .child(self.sidebar.clone()),
+            )
             .child(
                 div()
                     .flex_1()
@@ -312,7 +338,14 @@ impl Render for Shell {
                     .h_full()
                     .overflow_hidden()
                     .child(self.grid.clone())
-                    .child(div().absolute().top_0().right_0().child(toolbar))
+                    .child(
+                        div()
+                            .part(part::TOOLBAR)
+                            .absolute()
+                            .top_0()
+                            .right_0()
+                            .child(toolbar),
+                    )
                     .child(self.open.clone()),
             )
             .child(self.details.clone())

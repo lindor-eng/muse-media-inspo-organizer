@@ -5,6 +5,10 @@ export const right = (x, y) => click(x, y, { right: true });
 export const wait = (ms) => ({ do: 'wait', ms });
 export const shot = (name) => ({ shot: name });
 export const key = (key) => ({ do: 'key', key });
+/** Tab, so many times, and where each led. */
+export const tabs = (name, times, back) => ({ tabs: name, times, back });
+/** A picture after each of these many Tabs. */
+const rings = (name, at, covered) => at.flatMap((n, i) => [{ ...tabs(`${name}-tabs`, n - (at[i - 1] ?? 0)), covered }, wait(250), shot(`${name}-${n}`)]);
 export const text = (text) => ({ do: 'type', text });
 const over = (x, y) => ({ do: 'over', x, y });
 const drop = (x, y, what = {}) => ({ do: 'drop', x, y, ...what });
@@ -27,6 +31,7 @@ const section = (n) => [310, 185 + 34 * n];
 const beside = (x, y) => click(x, y).map((step) => ({ old: step, new: { ...step, x: x + 48 } }));
 /** Nothing there to be hovered. */
 const away = [{ do: 'move', x: 700, y: 20 }, wait(300)];
+const overVideo = [{ do: 'move', x: 600, y: 300 }, wait(400)];
 const start = [wait(1500), ...away];
 const [settings, board, more, plus] = [[186, 24], [100, 213], [213, 213], [210, 183]];
 const release = `## ⚠️ Install this one by hand
@@ -81,7 +86,54 @@ export const scenes = [
     ...right(680, 150), ...click(740, 224), wait(2500), ...away, shot('again'),
     ...click(90, 141), wait(500), ...right(350, 150), wait(200), ...click(410, 200), wait(600), ...away, shot('deleted'),
   ] },
-  { name: 'tabbing', ai: true, steps: [...start, { old: { do: 'tabs', times: 30 }, new: {} }, shot('tabbing'), ...click(680, 150), wait(1000), { old: { do: 'tabs', times: 45 }, new: {} }, shot('tabbing-open'), key('escape'), wait(500), ...click(...settings), wait(500), { old: { do: 'tabs', times: 16 }, new: {} }, shot('tabbing-settings')] },
+  { name: 'tabbing', ai: true, steps: [...start, tabs('tab-main', 30), shot('tabbing'), tabs('tab-back', 8, true), ...click(680, 150), wait(1000), { ...tabs('tab-open', 45), covered: [38, 39, 40] }, shot('tabbing-open'), key('escape'), wait(500), ...click(...settings), wait(500), tabs('tab-settings', 40), shot('tabbing-settings')] },
+  // The ring, on one of everything.
+  { name: 'rings', ai: true, steps: [...start, ...rings('ring', [1, 2, 3, 6, 7, 9, 16, 17, 18, 19]), ...click(680, 150), wait(1000), ...rings('ring-open', [1, 2, 3, 4, 5, 6, 13, 20, 21, 23])] },
+  // Tab goes on from what was clicked last, so each starts with a click in it.
+  { name: 'tabbing-board', ai: true, steps: [...start, ...click(...plus), wait(400), tabs('tab-board-empty', 5), key('escape'), wait(300), ...click(...plus), wait(400), text('neon'), tabs('tab-board', 7), shot('tab-board'), ...click(820, 256), wait(400), tabs('tab-board-name', 6), shot('tab-board-name')] },
+  { name: 'tabbing-sections', ai: true, steps: [
+    ...start, { world: { models: ['qwen3-vl:8b-instruct', 'nomic-embed-text:latest'] } }, ...click(...settings), wait(300),
+    ...[0, 2, 3, 4, 5].flatMap((n) => [...click(...section(n)), wait(800), tabs(`tab-section-${n}`, 12), shot(`tab-section-${n}`)]),
+    ...click(...section(1)), wait(500), tell('sync:state', { ...syncing({}), nearby: [{ deviceId: 'n', name: 'Kitchen Mac' }] }), wait(400), tabs('tab-section-1', 12), shot('tab-section-1'),
+  ] },
+  { name: 'tabbing-menus', steps: [
+    ...start, ...right(730, 150), wait(300), tabs('tab-menu', 5), shot('tab-menu'), key('escape'), ...click(700, 20), wait(300),
+    ...right(...board), wait(300), tabs('tab-board-menu', 4), shot('tab-board-menu'), ...click(700, 20), wait(300),
+    { world: { release: { tag_name: 'v9.1.0', body: release }, packageEnds: null } }, { do: 'menu', item: 'Check for Updates…' }, wait(900), ...click(700, 330), tabs('tab-update', 5), shot('tab-update'), ...click(700, 625), wait(400),
+    ...['confirm', 'failed'].flatMap((phase) => [tell('sync:state', { ...syncing({}), outgoingPair: { deviceId: 'n', name: 'Kitchen Mac', phase, code: '482913', error: null } }), wait(300), ...click(700, 420), tabs(`tab-pair-${phase}`, 3), shot(`tab-pair-${phase}`)]),
+    tell('sync:state', syncing({})), wait(300),
+  ] },
+  // On from whichever part of the dialog was clicked.
+  { name: 'tabbing-duplicate', steps: [
+    ...start, { do: 'menu', item: 'Export Library…', path: '$MADE/both.muse' }, wait(1500), { do: 'menu', item: 'Import Library…', path: '$MADE/both.muse' }, wait(4500), shot('duplicate'),
+    ...[['title', 410, 176], ['between', 700, 330], ['picture', 550, 400], ['foot', 450, 690]].flatMap(([name, x, y]) => [...click(x, y), wait(200), tabs(`tab-duplicate-${name}`, 5), shot(`tab-duplicate-${name}`)]),
+  ] },
+  { name: 'tabbing-video', steps: [...start, ...click(400, 150), ...away, wait(1000), ...rings('ring-video', [1, 2]), ...rings('ring-video-in', [1, 2, 3, 4], [0]),
+    // Ours has no ⋮.
+    { old: { do: 'tabs', times: 1, to: '/dev/null' }, new: {} }, ...rings('ring-video-line', [1], [0]), ...rings('ring-video-after', [1, 2])] },
+  // Whatever was last clicked has the keyboard. The mouse reaches the whole square round each button.
+  { name: 'video-clicked', steps: [...start, ...click(400, 150), ...away, wait(1000), ...overVideo, ...click(280, 577), ...away, wait(700), shot('clicked-play'), key('shift'), wait(300), shot('clicked-play-key'),
+    { do: 'move', x: 302, y: 599 }, wait(400), shot('clicked-corner'), { do: 'move', x: 302, y: 606 }, wait(400), shot('clicked-below'),
+    ...beside(977, 577), ...away, wait(900), shot('clicked-mute'), key('shift'), wait(300), shot('clicked-mute-key'),
+    { old: { do: 'move', x: 977, y: 577 }, new: { do: 'move', x: 1025, y: 577 } }, wait(400), ...beside(925, 577), ...away, wait(900), shot('clicked-volume'), key('shift'), wait(300), shot('clicked-volume-key'), key('right'), wait(300), shot('clicked-volume-right')] },
+  { name: 'video-line', steps: [...start, ...click(400, 150), ...away, wait(1000), ...overVideo, ...click(600, 300), wait(1000), ...click(500, 603), ...away, wait(900), shot('line'), key('shift'), wait(300), shot('line-key'), key('right'), wait(500), shot('line-right'),
+    ...click(600, 620), wait(700), shot('line-low'), key('space'), wait(300), shot('line-space'), ...click(600, 300), wait(300), ...away, key('shift'), wait(500), shot('line-video')] },
+  // The controls stay for Tab, whatever the mouse does, and not for anything clicked.
+  { name: 'video-staying', steps: [...start, ...click(400, 150), ...away, wait(1000), { ...tabs('staying', 2) }, ...overVideo, wait(3000), ...away, wait(500), shot('staying'), { ...tabs('staying-play', 1), covered: [0] }, key('space'), wait(600), shot('staying-pressed'), key('space'), wait(3000), shot('staying-again')] },
+  { name: 'video-leaving', steps: [...start, ...click(400, 150), ...away, wait(1000), ...overVideo, ...beside(977, 577), wait(300), { do: 'move', x: 600, y: 300 }, wait(3200), shot('leaving'), key('shift'), wait(300), shot('leaving-key'), { do: 'move', x: 610, y: 300 }, wait(300), shot('leaving-over'), key('space'), wait(300), shot('leaving-space')] },
+  // 1.6.0's own menu can't be reached from here, so there it's just told what was chosen.
+  { name: 'choosing', ai: true, steps: [
+    ...start, ...click(680, 150), wait(1000), tabs('choose-lens', 3), { do: 'choose', x: 380, y: 745, n: 0, key: 'space' }, wait(1000), shot('chosen-lens'), key('escape'), wait(500),
+    ...click(...settings), wait(500), ...click(...section(2)), wait(800), tabs('choose-days', 10), shot('choose-days'),
+    ...click(...section(4)), wait(800), tabs('choose-board', 4), { do: 'choose', x: 980, y: 440, n: 3, key: 'down' }, wait(400), shot('chosen-board'), { do: 'choose', x: 980, y: 440, n: 1, key: 'up' }, wait(400), shot('chosen-board-again'),
+  ] },
+  { name: 'pressing', steps: [
+    ...start, tabs('press-untagged', 4), key('space'), wait(400), shot('pressed-untagged'), tabs('press-boards', 2), key('enter'), wait(500), shot('pressed-boards'), key('enter'), wait(500),
+    tabs('press-trash', 1, true), key('enter'), wait(500), shot('pressed-trash'), ...click(100, 73), wait(400), key('='), wait(400), shot('pressed-after-click'),
+    tabs('press-grid', 16), key('space'), wait(500), key('down'), wait(500), shot('pressed-grid'),
+    ...click(...settings), wait(400), ...click(...section(0)), wait(400), tabs('press-switch', 7), shot('press-switch'), key('space'), wait(400), shot('pressed-switch'), key('escape'), wait(400), shot('pressed-escape'),
+    ...click(...board), wait(400), ...click(680, 150), wait(1000), tabs('press-back', 1), key('space'), wait(900), shot('pressed-back'),
+  ] },
   // Scrolled with the keys, before anything is clicked, after a click on the grid, and in the list of boards.
   { name: 'scrolling', steps: [
     ...start, key('down'), key('pagedown'), wait(600), shot('keys-first'), ...click(700, 262), key('down'), wait(500), ...away, shot('keys-down'), key('pagedown'), wait(700), shot('keys-page'), key('space'), wait(700), shot('keys-space'),

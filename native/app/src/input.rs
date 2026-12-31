@@ -13,6 +13,7 @@ use gpui::{
 use unicode_segmentation::UnicodeSegmentation as _;
 
 use crate::platform::{self, Smart};
+use crate::tabbing::{Tabbed as _, came};
 use crate::theme::{BLUE_400, GRAY_500, c, ca, srgb};
 
 actions!(
@@ -192,6 +193,10 @@ impl Input {
         let focus = cx.focus_handle().tab_stop(true);
         let _watch = vec![
             cx.on_focus(&focus, window, |this, _, cx| {
+                if came(&this.focus, cx) && !this.lines {
+                    this.go(0, cx);
+                    this.select_to(this.text.len(), cx);
+                }
                 this.show_cursor(cx);
                 cx.emit(Said::Focused);
             }),
@@ -1002,7 +1007,7 @@ impl Element for Text {
             let origin = bounds.origin - *scrolled;
 
             let mut selection = vec![];
-            if !input.selected.is_empty() {
+            if !input.selected.is_empty() && input.focus.is_focused(window) {
                 let (from, to) = (
                     input.place(input.selected.start),
                     input.place(input.selected.end),
@@ -1091,6 +1096,7 @@ impl Render for Input {
         let field = div()
             .key_context(if self.lines { "Text lines" } else { "Text" })
             .track_focus(&self.focus)
+            .placed()
             .size_full()
             .cursor(CursorStyle::IBeam)
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))

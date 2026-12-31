@@ -11,6 +11,7 @@ use gpui::{
 };
 
 use crate::input::Input;
+use crate::tabbing::*;
 use crate::theme::*;
 
 // MARK: - Scrolling
@@ -30,6 +31,7 @@ pub fn scroller(
 ) -> Div {
     let overflows = handle.max_offset().y > px(0.5);
     let room = if overflows { r(BAR) } else { r(0.) };
+    let (scrolls, view) = (handle.clone(), window.current_view());
     div()
         .relative()
         .size_full()
@@ -39,6 +41,7 @@ pub fn scroller(
                 .size_full()
                 .overflow_y_scroll()
                 .track_scroll(handle)
+                .reveals(handle, move |cx| self::reached(id, &scrolls, view, cx))
                 .child(content(room)),
         )
         .child(scrollbar(id, handle, overflows, window, cx))
@@ -183,6 +186,11 @@ impl Keyed {
             keyed.room = None;
         }
     }
+}
+
+/// Tab has come to something in there, or to all of it.
+pub fn reached(id: &'static str, handle: &ScrollHandle, view: EntityId, cx: &mut App) {
+    Keyed::pressed(id, handle, view, true, cx);
 }
 
 /// Scrolls as a browser does for this key. Gives whether it's one that scrolls.
@@ -334,6 +342,8 @@ pub fn slider_then(
         .cursor_pointer()
         .track_focus(&focus)
         .key_context("Slider")
+        .placed()
+        .ringed()
         .on_key_down(move |event: &KeyDownEvent, window, cx| {
             let by = match event.keystroke.key.as_str() {
                 "left" | "down" => -range.step,
@@ -472,7 +482,8 @@ pub fn select(
             .size_full(),
         )
         .when(!disabled, |select| {
-            select.on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            let select = select.focus(|look| look.border_color(c(BLUE_500)));
+            select.opens(move |window, cx| {
                 let then = then.clone();
                 crate::platform::choose(
                     names.clone(),
@@ -491,6 +502,7 @@ pub fn select(
 pub fn menu(
     at: Point<Pixels>,
     width: f32,
+    order: isize,
     items: Vec<AnyElement>,
     close: impl Fn(&mut Window, &mut App) + 'static,
 ) -> AnyElement {
@@ -500,18 +512,21 @@ pub fn menu(
             .anchor(Anchor::TopLeft)
             .snap_to_window()
             .child(
-                div()
-                    .id("menu")
-                    .occlude()
-                    .min_w(r(width))
-                    .py(r(4.))
-                    .bg(c(GRAY_800))
-                    .border(r(1.))
-                    .border_color(c(GRAY_700))
-                    .rounded(r(8.))
-                    .drop_xl()
-                    .on_mouse_down_out(move |_, window, cx| close(window, cx))
-                    .children(items),
+                div().part(order).child(
+                    div()
+                        .id("menu")
+                        .starts(false)
+                        .occlude()
+                        .min_w(r(width))
+                        .py(r(4.))
+                        .bg(c(GRAY_800))
+                        .border(r(1.))
+                        .border_color(c(GRAY_700))
+                        .rounded(r(8.))
+                        .drop_xl()
+                        .on_mouse_down_out(move |_, window, cx| close(window, cx))
+                        .children(items),
+                ),
             ),
     )
     .with_priority(50)

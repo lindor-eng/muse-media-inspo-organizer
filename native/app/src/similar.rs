@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, Bounds, Context, Div, Entity, ObjectFit, Pixels, Subscription, Window, canvas,
-    deferred, div, img, prelude::*,
+    AnyElement, App, Bounds, Context, Div, Entity, ObjectFit, Pixels, ScrollHandle, Subscription,
+    Window, canvas, deferred, div, img, prelude::*,
 };
 use muse_core::ai::search::{NoneSimilar, likeness_percent};
 use muse_core::db::images::Image;
@@ -14,6 +14,7 @@ use crate::grid::picture_of;
 use crate::parts::{self, Titled as _, slider};
 use crate::pictures::{Picture, Pictures, Wanted};
 use crate::store::Store;
+use crate::tabbing::*;
 use crate::theme::*;
 
 const SIZE: f32 = 88.;
@@ -127,6 +128,7 @@ impl Strip {
             .w(r(100.))
             .text_color(color)
             .cursor_pointer()
+            .focus(|lens| lens.shadow(vec![outline(1., ca(BLUE_500, 0.6))]))
             .child(line(LENSES[at].0))
             .child(
                 div()
@@ -145,7 +147,7 @@ impl Strip {
                 .left_0()
                 .size_full(),
             )
-            .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
+            .opens(move |window, cx| {
                 let store = store.clone();
                 let names = LENSES.map(|(name, _)| name.to_string()).to_vec();
                 crate::platform::choose(names, at, bounds, 10., window, cx, move |n, cx| {
@@ -564,7 +566,8 @@ impl Render for Strip {
                     .left_0()
                     .bottom_full()
                     .mb(r(16.))
-                    .child(self.settings(most, window, cx)),
+                    .part(part::OPEN)
+                    .child(div().part(1).child(self.settings(most, window, cx))),
             )
             .with_priority(20)
         });
@@ -602,7 +605,7 @@ impl Render for Strip {
                         pulsing(tiny().text_color(ca(BLUE_400, 0.9)).child(text), "finding")
                     })),
             )
-            .child(self.colors(window, cx));
+            .child(div().part(2).flex_none().child(self.colors(window, cx)));
 
         let rail = back.map(|image| {
             div()
@@ -611,7 +614,7 @@ impl Render for Strip {
                 .gap(r(8.))
                 .child(self.way_back(&image, window, cx))
         });
-        let row = div().flex().items_start().gap(r(8.));
+        let row = div().part(2).flex().items_start().gap(r(8.));
         let row = if finding || !matches.is_empty() {
             let line = rail
                 .is_some()
@@ -639,15 +642,20 @@ impl Render for Strip {
                     .collect()
             };
             let of = self.of.clone().unwrap_or_default();
+            let of = gpui::SharedString::from(format!("matches {of}"));
+            let along = window.use_keyed_state(of.clone(), cx, |_, _| ScrollHandle::new());
+            let along = along.read(cx).clone();
             row.children(rail).children(line).child(
                 div()
-                    .id(gpui::SharedString::from(format!("matches {of}")))
+                    .id(of)
                     .flex()
                     .flex_1()
                     .min_w_0()
                     .gap(r(8.))
                     .overflow_x_scroll()
                     .restrict_scroll_to_axis()
+                    .track_scroll(&along)
+                    .reveals(&along, |_| ())
                     .children(several),
             )
         } else {
