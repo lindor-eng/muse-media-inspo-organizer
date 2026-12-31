@@ -52,6 +52,15 @@ enum Step {
         y: f32,
         by: f32,
     },
+    /// Scrolls so many points a second for so long, a little with every frame the screen shows, and
+    /// says when each was and how many cards in it had no picture yet. The window has to be shown.
+    Glide {
+        x: f32,
+        y: f32,
+        speed: f32,
+        ms: u64,
+        to: PathBuf,
+    },
     /// As key bindings are written: `cmd-c`, `escape`.
     Key {
         key: String,
@@ -237,6 +246,44 @@ pub fn listen(window: WindowHandle<Shell>, cx: &mut App) {
     .detach();
 }
 
+/// Milliseconds since it began, cards drawn, and those without their picture.
+type Seen = (f64, u32, u32);
+
+struct Glide {
+    at: Point<Pixels>,
+    speed: f32,
+    length: Duration,
+    began: Instant,
+    frames: Vec<Seen>,
+    say: futures::channel::oneshot::Sender<Vec<Seen>>,
+}
+
+impl Glide {
+    fn go_on(mut self, window: &mut gpui::Window) {
+        window.on_next_frame(move |window, cx| {
+            let now = self.began.elapsed();
+            let (cards, blank) = crate::grid::CARDS.take();
+            let ms = now.as_secs_f64() * 1000.;
+            let since = self.frames.last().map_or(0., |(last, ..)| ms - last);
+            self.frames.push((ms, cards, blank));
+            if now >= self.length {
+                self.say.send(self.frames).ok();
+                return;
+            }
+            let by = self.speed * since as f32 / 1000.;
+            let event = ScrollEvent {
+                position: self.at,
+                delta: ScrollDelta::Pixels(point(px(0.), px(-by))),
+                ..Default::default()
+            };
+            window.dispatch_event(PlatformInput::Scroll(event), cx);
+            // As something that's animating does.
+            window.refresh();
+            self.go_on(window);
+        });
+    }
+}
+
 /// Not from inside the window's own turn, as it's told straight away.
 async fn in_front(window: WindowHandle<Shell>, cx: &mut AsyncApp) {
     #[cfg(target_os = "macos")]
@@ -336,6 +383,26 @@ impl Driver {
                     ..Default::default()
                 };
                 self.send(PlatformInput::Scroll(event), cx)?;
+            }
+            Step::Glide {
+                x,
+                y,
+                speed,
+                ms,
+                to,
+            } => {
+                let (say, done) = futures::channel::oneshot::channel();
+                let glide = Glide {
+                    at: at(x, y),
+                    speed,
+                    length: Duration::from_millis(ms),
+                    began: Instant::now(),
+                    frames: vec![],
+                    say,
+                };
+                crate::grid::CARDS.take();
+                self.window.update(cx, |_, window, _| glide.go_on(window))?;
+                std::fs::write(to, serde_json::to_string(&done.await?)?)?;
             }
             Step::Key { key } => {
                 let key = Keystroke::parse_with_os(&key, OperatingSystem::Mac)

@@ -34,6 +34,12 @@ const LINGER: Duration = Duration::from_millis(100);
 /// A clip that has shown nothing by then isn't going to.
 const PATIENCE: Duration = Duration::from_secs(20);
 
+#[cfg(feature = "driver")]
+thread_local! {
+    /// Cards drawn, and those without their picture.
+    pub static CARDS: std::cell::Cell<(u32, u32)> = const { std::cell::Cell::new((0, 0)) };
+}
+
 /// The card under the mouse, if it's one that can move. 1.6.0 kept them all still.
 struct Playing {
     id: String,
@@ -435,6 +441,11 @@ impl Grid {
         };
         let picture = frame.or(picture);
         let hole = self.clip().is_some_and(|(id, _)| id == image.id);
+        #[cfg(feature = "driver")]
+        CARDS.set({
+            let (cards, blank) = CARDS.get();
+            (cards + 1, blank + u32::from(picture.is_none()))
+        });
         let inner = r(8. - BORDER);
         let menu_open = self
             .menu

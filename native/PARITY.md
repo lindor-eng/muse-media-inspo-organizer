@@ -24,15 +24,15 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - [x] **APP-03** `MUSE_USER_DATA_DIR` moves everything Muse stores, for development copies. T
 - [ ] **APP-04** Always dark. Only system-drawn controls (checkboxes, pop-up menus, number fields) follow the light/dark setting, live (`getTheme`, `onThemeChange`). S
 - [ ] **APP-05** Muse menu: About, Settings… ⌘, · Services · Hide, Hide Others, Show All · Quit. H (`about`: same items, order and shortcuts. Still to try: choosing them.)
-- [ ] **APP-06** File menu: Import Files or Folders… ⌘O · Export Library… · Import Library… · Install Browser Extension… · Update AI Model… · Check for Updates… Each opens its dialog in the window (`onMenuEvent`). H (`about`: same items, order and shortcuts. Still to try: choosing them.)
-- [ ] **APP-07** Edit menu: Undo, Redo, Cut, Copy, Paste, Paste and Match Style, Delete, Select All, Substitutions, Speech; they work in every text field. H (`about`: same items, order and shortcuts. Still to try: choosing them.)
+- [ ] **APP-06** File menu: Import Files or Folders… ⌘O · Export Library… · Import Library… · Install Browser Extension… · Update AI Model… · Check for Updates… Each opens its dialog in the window (`onMenuEvent`). H (`about`: same items, order and shortcuts. Still to try: choosing them.) Export and Import Library tried in Muse Preview.
+- [ ] **APP-07** Edit menu: Undo, Redo, Cut, Copy, Paste, Paste and Match Style, Delete, Select All, Substitutions, Speech; they work in every text field. H (`about`: same items, order and shortcuts. Still to try: choosing them.) Start Speaking tried in Muse Preview.
 - [ ] **APP-08** View menu: Actual Size ⌘0, Zoom In ⌘+, Zoom Out ⌘− scale the whole interface, half a step at a time and ten either way (`carried` does this); Toggle Full Screen. (Reload and Developer Tools are dropped on purpose.) H
 - [ ] **APP-09** Window menu: Minimize, Zoom, Bring All to Front. H (`about`: same items, order and shortcuts. Still to try: choosing them.)
 - [x] **APP-10** Thin 6 px scrollbars in the same greys; hidden where 1.6.0 hides them. S
 - [x] **APP-11** Interface choices saved by 1.6.0 carry over on first launch: thumbnail height, sidebar width, Boards and Tags collapsed, and the View menu's zoom, which it kept in `Preferences`. T
 - [x] **APP-12** New in 2.0: `library.db` is backed up before 2.0 first opens it. T
 - [x] **APP-13** Misspelled words get red dots once they're finished, until the field is left (`spelling`). S
-- [ ] **APP-14** Words set in System Settings › Keyboard › Text Replacements are offered under what's typed, and taken by going on. H
+- [x] **APP-14** Words set in System Settings › Keyboard › Text Replacements are offered under what's typed, and taken by going on. H (tried in Muse Preview, 31 December 2026)
 - [x] **APP-15** What's behind a dialog is blurred, by our copy of GPUI's Mac renderer (`vendor/`). Not blurred: a playing video, what's under the length on a video's card, and the sync and help cards, which hide all but 5% of it. S 
 - [x] **APP-16** Tab and ⇧Tab go through every button, field, slider and pop-up in the order they are on the page, with a 2 px ring, `rgb(153, 200, 255)`, once the keys are used; Space and Enter press them, Space, ↑ and ↓ open pop-ups, and what Tab comes to is scrolled into view. A browser gives 1.6.0 this for nothing. The scenes from `tabbing` to `pressing` go through both apps; ⇧Tab only in the main window, and pop-ups only up to the computer's own menu. Still to do on Windows: the half of the ring that's outside (`shadow_fragment` in our copy of GPUI's Mac renderer). S
 
@@ -121,7 +121,7 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - [x] **SVC-07** The extension folder is copied beside the library at every launch. T (`package/check.mjs`)
 - [ ] **SVC-08** `installBrowserExtension`: browser choice, dialog text, path on the clipboard, opens the Extensions page. H
 - [x] **SVC-09** `getExtensionStatus`; the server starts and stops with its switch. T
-- [ ] **SVC-10** The extension in Chrome captures an image and a video into the Rust app. H
+- [ ] **SVC-10** The extension in Chrome captures an image and a video into the Rust app. H The extension works with Muse Preview: a picture came through on 31 December 2026. Still to try: a video.
 
 ## 9. Sync (`main/sync/`)
 
@@ -174,7 +174,7 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - [ ] **GRD-06** Dragging a card out gives files; dragging a selected card takes the selection. H
 - [x] **GRD-07** Search: Enter runs it, clearing reloads, with the same searching and no-result states. S H
 - [x] **GRD-08** Headings, counts and empty states for every view. S
-- [ ] **GRD-09** Stays smooth at 10,000 items, better than 1.6.0's 52 fps. H 
+- [x] **GRD-09** Stays smooth at 10,000 items, better than 1.6.0's 52 fps. H (`package/scroll.mjs`, on screen at 60 Hz, 31 December 2026: 60 fps and never a late frame or a blank card, at 2,000 and 8,000 points a second. 1.6.0 gave 28–31 and 24–27 with the same library, a copy of a real one, and 54 with the plainer one it was first measured with.)
 - [x] **GRD-10** Keys scroll what was last clicked in, as in a browser: ↑ ↓ 40 px, Space and Page Up/Down a page, Home, End (`scrolling`). S
 
 ## 13. Focus view and details (`R/grid/ImageFocus.tsx`, `R/detail/`)
@@ -183,7 +183,7 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - [x] **FOC-02** Back, Esc, ← and → through the grid, stopping at the ends. H
 - [ ] **FOC-03** Zoom 1–5 by slider or wheel; drag pans when zoomed, drags the file out when not. H
 - [ ] **FOC-04** ⌘C copies, "Copied to clipboard" for 2 s. H
-- [ ] **FOC-05** Video: muted, playing, looping, with play, scrub, time, volume and full-screen controls. S H
+- [x] **FOC-05** Video: muted, playing, looping, with play, scrub, time, volume and full-screen controls. S H (full screen and sound tried in Muse Preview, 31 December 2026)
 - [x] **FOC-06** Animated GIF and WebP play. H
 - [ ] **FOC-07** Details: colours, title, alt text, tags with 8 suggestions, facts, Trash, Restore, Delete. S H
 - [x] **FOC-08** Similar strip: percentages, stacked back thumbnail, loading and empty messages, click to open. S
@@ -219,7 +219,7 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - [x] **PKG-02** Contains Ollama's whole folder, ffmpeg and the extension; the build fails if one is missing or the extension has no key. T (`package/mac.mjs`, `package/check.mjs`)
 - [x] **PKG-03** Local-network permission text and Bonjour service are declared. T (`package/check.mjs`)
 - [ ] **PKG-04** 1.6.0's own updater offers it, installs it and opens it with the library, settings and pairing intact. H
-- [ ] **PKG-05** Launch time, memory, scrolling and size measured against 1.6.0. H (`package/measure.mjs` measures all but scrolling, with the screen unlocked.) Middle of three on this Mac with a library of 162: window after 254 ms (1.6.0: 426), pictures after 403 ms (613), 188 MB of memory (403), 583 MB on disk (897), installer 194 MB (319). Still to do: scrolling, and a large library.
+- [x] **PKG-05** Launch time, memory, scrolling and size measured against 1.6.0. H (`package/measure.mjs` and `package/scroll.mjs`, with the screen unlocked.) Middle of three on this Mac with a library of 162: window after 254 ms (1.6.0: 426), pictures after 403 ms (613), 188 MB of memory (403), 583 MB on disk (897), installer 194 MB (319). With 10,000, after scrolling: 566–580 MB (1.6.0: 1,021 to 1,901). Scrolling is under GRD-09.
 
 ## Better than 1.6.0 on purpose
 
