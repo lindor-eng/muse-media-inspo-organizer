@@ -128,7 +128,7 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - [x] **SYN-01** Change log, triggers, version clock, first-time backfill and device identity match. C
 - [x] **SYN-02** Request signing, replay and clock checks, sealed replies and file streams match byte for byte in both directions. T
 - [x] **SYN-03** Pairing: six-digit code, Allow, Codes Match, refusal, two-minute expiry, busy and failure messages. `pairWith`, `confirmPair`, `cancelPair`, `respondToPair`. T
-- [ ] **SYN-04** Found through Bonjour `_muse-sync._tcp` with the same details, so 1.6.0 and 2.0 see each other. `parity/sync.mjs bonjour` does this on one Mac, through 1.6.0's own Bonjour code; two real ones are still to be tried. H
+- [ ] **SYN-04** Found through Bonjour `_muse-sync._tcp` with the same details, so 1.6.0 and 2.0 see each other. `parity/sync.mjs bonjour` does this on one Mac, through 1.6.0's own Bonjour code; two real ones are still to be tried. H Left out by choice on 31 December 2026: if it goes wrong it gets looked at then.
 - [x] **SYN-05** Pull, files first, 50 rows a page, three downloads at once, damaged files refused. T
 - [x] **SYN-06** Conflicts, ties, duplicates merged, deletions, boards that would contain themselves. T
 - [~] **SYN-07** Nudges, the 60 s check, waking, network changes, quiet retries at 5, 15 and 30 s. T
@@ -156,13 +156,13 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - [x] **SID-02** All, Untagged and Trash with counts; selected and hover looks. S
 - [x] **SID-03** Boards: nesting, arrows, indent, counts, + opens the board dialog. S
 - [x] **SID-04** Tags: list, counts, selecting. S
-- [ ] **SID-05** Collapsing sections is remembered; rows cascade in when opened. S H
+- [ ] **SID-05** Collapsing sections is remembered; rows cascade in when opened. S H (`folding`: remembered after the window closes. Still to look at: the cascade.)
 - [x] **SID-06** Right-click a board: Rename, Delete. Inline rename: Enter or clicking away saves, Esc cancels. H
 - [ ] **SID-07** Drag boards to reorder among siblings, with rows sliding over 200 ms. H
 - [x] **SID-08** Drop a card on a board to move it, or the whole selection. H
 - [x] **SID-09** Right-click Trash: Restore All, Empty Trash. H
 - [x] **SID-10** Drag the edge to resize, 180–480, default 240, remembered. H
-- [ ] **SID-11** Sync icon: blue and turning, amber when failing, lingering 1.5 s, hover card with countdown, click opens Settings › Sync. S
+- [x] **SID-11** Sync icon: blue and turning, amber when failing, lingering 1.5 s, hover card with countdown, click opens Settings › Sync. S (`syncing`, `sync-icon`)
 
 ## 12. Grid (`R/grid/ContentGrid.tsx`, `ImageCard.tsx`)
 
@@ -179,13 +179,13 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 
 ## 13. Focus view and details (`R/grid/ImageFocus.tsx`, `R/detail/`)
 
-- [ ] **FOC-01** Opens from the card and closes back to it in 350 ms on the same curve. H
+- [x] **FOC-01** Opens from the card and closes back to it in 350 ms on the same curve. H (`playing-on` part of the way; tried in Muse Preview, 31 December 2026)
 - [x] **FOC-02** Back, Esc, ← and → through the grid, stopping at the ends. H
 - [ ] **FOC-03** Zoom 1–5 by slider or wheel; drag pans when zoomed, drags the file out when not. H
 - [ ] **FOC-04** ⌘C copies, "Copied to clipboard" for 2 s. H
 - [x] **FOC-05** Video: muted, playing, looping, with play, scrub, time, volume and full-screen controls. S H (full screen and sound tried in Muse Preview, 31 December 2026)
 - [x] **FOC-06** Animated GIF and WebP play. H
-- [ ] **FOC-07** Details: colours, title, alt text, tags with 8 suggestions, facts, Trash, Restore, Delete. S H
+- [x] **FOC-07** Details: colours, title, alt text, tags with 8 suggestions, facts, Trash, Restore, Delete. S H (`details`, `more-details`, `trashing`, `many-tags`)
 - [x] **FOC-08** Similar strip: percentages, stacked back thumbnail, loading and empty messages, click to open. S
 - [ ] **FOC-09** Strip controls: lens, Colors, Max suggestions; remembered; opening them never resets the lens. S H 
 - [x] **FOC-10** A slider that has been clicked has the keyboard: = and − do nothing, and a field that was open closes (`more-details`). So has a video's button or line, whose controls stay for Tab but not for a click (`video-clicked` to `video-leaving`). S
@@ -258,6 +258,7 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - **A video or animated picture plays while the mouse is over its card** (asked for on 31 December 2026): on a loop, without
   sound, from a tenth of a second after the mouse gets there. 1.6.0's cards are always still. Opening it goes on from
   there, and plays while it grows; 1.6.0 starts from the beginning. Checked by the `playing` and `playing-on` scenes. A video this Mac can't play stays still, and so will every video on Windows until step 6.
+- **The card menu while adding a tag** keeps its width. 1.6.0's gets wider the more tags match what's typed.
 - **While the library is being read** at launch the grid is blank. 1.6.0 says "No images here yet" for a moment.
 - **⌘C on a BMP** copies it. In 1.6.0 nothing happens.
 - **The installer always goes in Applications.** 1.6.0's updates another Muse.app instead if macOS knows of one

@@ -10,7 +10,7 @@ use muse_core::db::images::{Changes, Image};
 use muse_core::media;
 
 use crate::input::{Input, Said};
-use crate::parts::{Frame, Titled as _, boxed, scroller};
+use crate::parts::{Frame, Titled as _, boxed, scrollbar, scroller};
 use crate::store::{Shown, Store};
 use crate::tabbing::*;
 use crate::theme::*;
@@ -31,6 +31,7 @@ pub struct Details {
     /// How far out it was when it last turned round, and when that was.
     turned: (f32, Option<Instant>),
     scroll: ScrollHandle,
+    suggested: ScrollHandle,
     _watch: Vec<Subscription>,
 }
 
@@ -133,6 +134,7 @@ impl Details {
             out: false,
             turned: (0., None),
             scroll: ScrollHandle::new(),
+            suggested: ScrollHandle::new(),
             _watch,
         }
     }
@@ -339,7 +341,12 @@ impl Details {
             .child(text)
     }
 
-    fn suggestions(&self, shown: &Shown, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn suggestions(
+        &self,
+        shown: &Shown,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let typed = self.tag.read(cx).text().to_lowercase();
         if typed.is_empty() {
             return None;
@@ -355,11 +362,14 @@ impl Details {
             .take(8)
             .map(|tag| tag.name.clone())
             .collect();
+        // More than fit, by what each takes and the room inside the edges.
+        let overflows = rows.len() as f32 * 25.5 > 126.;
+        let bar = scrollbar("suggested", &self.suggested, overflows, window, cx);
         let rows = rows.into_iter().enumerate().map(|(n, name)| {
             div()
                 .id(("suggested", n))
                 // 1.6.0's are buttons, which sit in lines of text a little taller than they are.
-                .mt(r(1.))
+                .mt(r(1.5))
                 .px(r(8.))
                 .py(r(4.))
                 .xs()
@@ -380,21 +390,26 @@ impl Details {
         Some(
             deferred(
                 div()
-                    .id("suggested tags")
                     .occlude()
                     .absolute()
                     .top_full()
                     .left_0()
                     .w_full()
                     .mt(r(4.))
-                    .max_h(r(128.))
-                    .overflow_y_scroll()
                     .bg(c(GRAY_800))
                     .border(r(1.))
                     .border_color(c(GRAY_700))
                     .rounded(r(6.))
                     .drop_lg()
-                    .children(rows),
+                    .child(
+                        div()
+                            .id("suggested tags")
+                            .max_h(r(126.))
+                            .overflow_y_scroll()
+                            .track_scroll(&self.suggested)
+                            .child(div().when(overflows, |list| list.mr(r(6.))).children(rows)),
+                    )
+                    .child(bar),
             )
             .with_priority(10)
             .into_any_element(),
@@ -475,7 +490,7 @@ impl Details {
                         .mt(r(8.))
                         .relative()
                         .child(boxed(&self.tag, field, window, cx).w_full().xs())
-                        .children(self.suggestions(shown, cx)),
+                        .children(self.suggestions(shown, window, cx)),
                 )
             })
     }

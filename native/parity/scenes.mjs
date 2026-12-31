@@ -219,6 +219,25 @@ export const scenes = [
     tell('sync:state', syncing({ status: 'error', error: 'Couldn’t reach Studio Mac' })), wait(600), shot('sync-failing'), { do: 'move', x: 159, y: 24 }, wait(500), shot('sync-failing-card'), ...away,
     tell('sync:state', syncing({})), wait(2500), shot('synced'),
   ] },
+  { name: 'sync-icon', steps: [
+    ...start, tell('sync:state', syncing({ status: 'syncing', progress: { done: 3, total: 20 } })), wait(600), tell('sync:state', syncing({})), wait(700), shot('sync-lingering'), wait(1800), shot('sync-gone'),
+    tell('sync:state', syncing({ status: 'error', error: 'Couldn’t reach Studio Mac' })), wait(600), ...click(159, 24), wait(700),
+    // 1.6.0 looks again at what's really so.
+    tell('sync:state', syncing({ status: 'error', error: 'Couldn’t reach Studio Mac' })), wait(400), ...away, shot('sync-clicked'),
+  ] },
+  { name: 'folding', steps: [
+    ...start, ...click(60, 183), wait(500), shot('folded-boards'), { do: 'close' }, wait(300), { do: 'reopen' }, wait(1200), ...away, shot('folded-still'), ...click(60, 183), wait(800), ...away, shot('unfolded'),
+  ] },
+  { name: 'trashing', steps: [
+    ...start, ...click(680, 150), wait(1000), ...click(1245, 350), wait(900), ...away, shot('trashed'), key('escape'), wait(700), ...click(90, 141), wait(600), ...away, shot('in-trash'),
+    ...click(350, 150), wait(1000), ...away, shot('trash-open'), ...click(1245, 350), wait(900), ...away, shot('trash-restored'),
+    ...click(90, 72), wait(600), ...click(680, 150), wait(1000), ...click(1245, 350), wait(900), ...click(90, 141), wait(600), ...click(350, 150), wait(1000), ...click(1245, 388), wait(900), ...away, shot('deleted-for-good'),
+  ] },
+  // Eight at most are suggested.
+  { name: 'many-tags', age: [...Array.from({ length: 11 }, (_, n) => ['tags:create', `sign ${n + 10}`]), ['test:sql', "INSERT INTO image_tags (image_id, tag_id) SELECT (SELECT id FROM images WHERE is_trashed = 0 ORDER BY hash LIMIT 1 OFFSET 20), id FROM tags WHERE name LIKE 'sign%'"]], steps: [
+    ...start, ...click(680, 150), wait(1000), ...click(1376, 180), wait(300), text('sign'), wait(400), ...away, shot('eight-tags'), text(' 1'), wait(400), shot('fewer-tags'), key('escape'), key('escape'), wait(700),
+    ...right(730, 150), wait(300), ...click(790, 171), wait(300), text('sign'), wait(300), ...away, shot('menu-many-tags'),
+  ] },
   { name: 'focus', ai: true, steps: [
     ...start, ...click(680, 150), wait(1500), ...away, shot('focus'),
     { do: 'scroll', x: 600, y: 300, by: -200 }, wait(400), shot('zoomed'), { do: 'down', x: 600, y: 300 }, { do: 'move', x: 700, y: 340 }, { do: 'up', x: 700, y: 340 }, ...away, shot('panned'),

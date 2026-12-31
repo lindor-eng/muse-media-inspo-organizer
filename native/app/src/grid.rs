@@ -940,8 +940,12 @@ impl Grid {
             .border_color(c(GRAY_700))
             .child(boxed(&self.tag, frame, window, cx).xs())
             .when(!typed.is_empty(), |picker| {
+                // As in the details, more than fit.
+                let overflows = found.len() as f32 * 25.5 > 96.;
+                let bar = scrollbar("suggestions", &self.menu_scroll, overflows, window, cx);
                 let suggestions = found.into_iter().map(|name| {
                     line(format!("suggestion {name}").into())
+                        .mt(r(1.5))
                         .text_color(c(GRAY_300))
                         .child(name.clone())
                         .button()
@@ -949,11 +953,21 @@ impl Grid {
                 });
                 picker.child(
                     div()
-                        .id("suggestions")
+                        .relative()
                         .mt(r(4.))
-                        .max_h(r(96.))
-                        .overflow_y_scroll()
-                        .children(suggestions),
+                        .child(
+                            div()
+                                .id("suggestions")
+                                .max_h(r(96.))
+                                .overflow_y_scroll()
+                                .track_scroll(&self.menu_scroll)
+                                .child(
+                                    div()
+                                        .when(overflows, |list| list.mr(r(6.)))
+                                        .children(suggestions),
+                                ),
+                        )
+                        .child(bar),
                 )
             })
             .when(!typed.is_empty() && !exists, |picker| {
