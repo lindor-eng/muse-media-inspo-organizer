@@ -215,11 +215,11 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 
 ## 16. Package
 
-- [ ] **PKG-01** `Muse-Installer-<version>-arm64.pkg`, bundle ID `com.electron.muse`, signed, notarized, stapled. H
+- [x] **PKG-01** `Muse-Installer-<version>-arm64.pkg`, bundle ID `com.electron.muse`, signed, notarized, stapled. H (2.0.0-dev accepted by Apple on 31 December 2026)
 - [x] **PKG-02** Contains Ollama's whole folder, ffmpeg and the extension; the build fails if one is missing or the extension has no key. T (`package/mac.mjs`, `package/check.mjs`)
 - [x] **PKG-03** Local-network permission text and Bonjour service are declared. T (`package/check.mjs`)
 - [ ] **PKG-04** 1.6.0's own updater offers it, installs it and opens it with the library, settings and pairing intact. H
-- [ ] **PKG-05** Launch time, memory, scrolling and size measured against 1.6.0. H (`package/measure.mjs` measures all but scrolling, with the screen unlocked.)
+- [ ] **PKG-05** Launch time, memory, scrolling and size measured against 1.6.0. H (`package/measure.mjs` measures all but scrolling, with the screen unlocked.) Middle of three on this Mac with a library of 162: window after 254 ms (1.6.0: 426), pictures after 403 ms (613), 188 MB of memory (403), 583 MB on disk (897), installer 194 MB (319). Still to do: scrolling, and a large library.
 
 ## Better than 1.6.0 on purpose
 
