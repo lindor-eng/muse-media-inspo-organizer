@@ -5,7 +5,7 @@ use std::fs::File;
 use std::io::{BufReader, Seek as _};
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
@@ -29,11 +29,20 @@ const AHEAD: usize = 3;
 pub struct Moving {
     /// What to show now. A still never has one.
     pub frame: Option<Arc<RenderImage>>,
+    wish: Arc<Mutex<Wish>>,
     _playing: Task<()>,
 }
 
+/// How to play one, which can change as it does.
+#[derive(Clone, Copy)]
+struct Wish {
+    /// The screen pixels it's shown in.
+    within: (u32, u32),
+    /// Goes on after the times the file says to repeat.
+    forever: bool,
+}
+
 impl Moving {
-    /// `forever` goes on after the times the file says to repeat.
     pub fn new(
         path: PathBuf,
         kind: String,
@@ -42,8 +51,10 @@ impl Moving {
         cx: &mut App,
     ) -> Entity<Self> {
         let (say, mut frames) = futures::channel::mpsc::channel(AHEAD);
+        let wish = Arc::new(Mutex::new(Wish { within, forever }));
+        let wanted = wish.clone();
         std::thread::spawn(move || {
-            if let Err(e) = play(&path, &kind, within, forever, say) {
+            if let Err(e) = play(&path, &kind, &wanted, say) {
                 log::warn!("couldn't play {}: {e:#}", path.display());
             }
         });
@@ -78,9 +89,15 @@ impl Moving {
             });
             Self {
                 frame: None,
+                wish,
                 _playing,
             }
         })
+    }
+
+    /// Goes on from where it is, from the next frame that's read.
+    pub fn change(&self, within: (u32, u32), forever: bool) {
+        *self.wish.lock().expect("never poisoned") = Wish { within, forever };
     }
 }
 
@@ -144,13 +161,8 @@ fn times(path: &Path) -> Result<LoopCount> {
 }
 
 /// Sends frames until there are no more to show or no one's looking. Nothing is sent for a still.
-fn play(
-    path: &Path,
-    kind: &str,
-    within: (u32, u32),
-    forever: bool,
-    mut to: Sender<Shown>,
-) -> Result<()> {
+fn play(path: &Path, kind: &str, wish: &Mutex<Wish>, mut to: Sender<Shown>) -> Result<()> {
+    let wish = || *wish.lock().expect("never poisoned");
     let mut round = 0;
     loop {
         let Some((frames, times)) = frames(path, kind)? else {
@@ -169,7 +181,7 @@ fn play(
             } else {
                 delay
             };
-            let ready = (render(frame.into_buffer(), within), delay);
+            let ready = (render(frame.into_buffer(), wish().within), delay);
             count += 1;
             // One frame alone is a still.
             if let Some(first) = held.replace(ready)
@@ -187,7 +199,7 @@ fn play(
             return Ok(());
         }
         round += 1;
-        if !forever && matches!(times, LoopCount::Finite(n) if round >= n.get()) {
+        if !wish().forever && matches!(times, LoopCount::Finite(n) if round >= n.get()) {
             return Ok(());
         }
     }
@@ -225,7 +237,9 @@ mod tests {
         let count = |forever| {
             let (say, frames) = futures::channel::mpsc::channel(AHEAD);
             let path = file.path().to_path_buf();
-            std::thread::spawn(move || play(&path, "gif", (4, 4), forever, say).unwrap());
+            let within = (4, 4);
+            let wish = Mutex::new(Wish { within, forever });
+            std::thread::spawn(move || play(&path, "gif", &wish, say).unwrap());
             block_on(frames.take(7).count())
         };
         assert_eq!((count(false), count(true)), (2, 7));

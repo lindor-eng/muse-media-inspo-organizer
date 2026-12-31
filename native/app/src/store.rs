@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Result;
-use gpui::{AppContext as _, Bounds, Context, EventEmitter, Pixels, Task};
+use gpui::{AppContext as _, Bounds, Context, Entity, EventEmitter, Pixels, Task};
 use muse_core::Connection;
 use muse_core::ai::embeddings;
 use muse_core::ai::search::{self, NoneSimilar};
@@ -19,7 +19,8 @@ use muse_core::sync::engine::SyncState;
 use muse_core::{Event, Muse};
 
 use crate::choices::Choices;
-use crate::platform::{Drag, Dropped};
+use crate::moving::Moving;
+use crate::platform::{Clip, Drag, Dropped};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum View {
@@ -87,6 +88,11 @@ pub struct Alike {
     asked: u64,
 }
 
+pub enum Carried {
+    Picture(Entity<Moving>),
+    Video(Clip),
+}
+
 pub struct Store {
     pub muse: Muse,
     user_data: PathBuf,
@@ -98,6 +104,8 @@ pub struct Store {
     /// Where on screen it opened from.
     pub opened_from: Option<Bounds<Pixels>>,
     pub closing: bool,
+    /// What was playing on the card that was opened, for the open view to go on with.
+    pub carried: Option<(String, Carried)>,
     /// What's known of the open picture, and for a while after it closes.
     pub shown: Option<Shown>,
     pub alike: Alike,
@@ -166,6 +174,7 @@ impl Store {
             open: None,
             opened_from: None,
             closing: false,
+            carried: None,
             shown: None,
             alike: Alike::default(),
             trail: vec![],

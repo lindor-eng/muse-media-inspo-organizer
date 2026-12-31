@@ -114,7 +114,13 @@ fn square(above: f32) -> gpui::Div {
 }
 
 impl Player {
-    pub fn new(path: &Path, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    /// Goes on with `clip` if it's playing already.
+    pub fn new(
+        path: &Path,
+        clip: Option<Clip>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let original = path.to_path_buf();
         let watching = cx.spawn_in(window, async move |this, cx| {
             // A picture nearly always comes at once. Sound without one means the Mac can't read it.
@@ -165,9 +171,15 @@ impl Player {
             })
             .ok();
         });
-        let clip = Clip::new(path, false, window, cx)
-            .inspect_err(|e| log::warn!("couldn't play {}: {e:#}", path.display()))
-            .ok();
+        let clip = match clip {
+            Some(clip) => {
+                clip.set_filling(false);
+                Some(clip)
+            }
+            None => Clip::new(path, false, window, cx)
+                .inspect_err(|e| log::warn!("couldn't play {}: {e:#}", path.display()))
+                .ok(),
+        };
         Self {
             playing: clip.is_some(),
             clip,

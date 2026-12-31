@@ -19,7 +19,7 @@ use crate::moving::{self, Moving};
 use crate::parts::{self, Frame, Titled as _, boxed, choice, scrollbar, slider};
 use crate::pictures::{Picture, Pictures, Wanted};
 use crate::platform::Clip;
-use crate::store::{Store, View};
+use crate::store::{Carried, Store, View};
 use crate::tabbing::*;
 use crate::theme::*;
 use crate::toasts::SyncToast;
@@ -321,6 +321,22 @@ impl Grid {
         }
     }
 
+    /// Lets go of what's playing on this card, for the open view to go on with.
+    fn carry(&mut self, id: &str) -> Option<Carried> {
+        match self.playing.take()? {
+            playing if playing.id != id => None,
+            Playing {
+                how: How::Video(clip, _),
+                ..
+            } => (clip.showing() && !clip.failed()).then_some(Carried::Video(clip)),
+            Playing {
+                how: How::Picture(moving, _),
+                ..
+            } => Some(Carried::Picture(moving)),
+            _ => None,
+        }
+    }
+
     /// The video that's playing, which goes behind everything else in the window: the system draws
     /// it, and would have the mouse from whatever is behind it. The grid leaves a hole for it.
     pub fn behind(&self, window: &Window, cx: &App) -> Option<AnyElement> {
@@ -535,11 +551,14 @@ impl Grid {
                 cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
                     let keys = event.modifiers();
                     let from = this.place_of(&click.id, window, cx);
+                    let picking = keys.platform || keys.control;
+                    let carried = if picking { None } else { this.carry(&click.id) };
                     this.store.update(cx, |store, cx| {
-                        if keys.platform || keys.control {
+                        if picking {
                             store.pick(&click.id, cx);
                         } else {
                             store.open(click.id.clone(), from, cx);
+                            store.carried = carried.map(|carried| (click.id.clone(), carried));
                         }
                     });
                 }),

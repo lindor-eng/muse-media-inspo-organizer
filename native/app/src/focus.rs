@@ -16,8 +16,9 @@ use crate::grid::picture_of;
 use crate::moving::{self, Moving};
 use crate::parts::{self, slider, while_held};
 use crate::pictures::{Picture, Pictures, Wanted};
+use crate::platform::Clip;
 use crate::similar::Strip;
-use crate::store::Store;
+use crate::store::{Carried, Store};
 use crate::tabbing::*;
 use crate::theme::*;
 use crate::video::Player;
@@ -55,6 +56,8 @@ pub struct Focus {
     /// Only of a kind that can move, and it may turn out to be a still.
     moving: Option<(String, Entity<Moving>, Subscription)>,
     player: Option<(String, Entity<Player>)>,
+    /// The video that was playing on its card, until its player is made.
+    carried: Option<(String, Clip)>,
     _watch: Subscription,
 }
 
@@ -92,11 +95,20 @@ impl Focus {
             just_copied: false,
             moving: None,
             player: None,
+            carried: None,
         }
     }
 
     /// Opens and shuts as the store says.
     fn follow(&mut self, cx: &mut Context<Self>) {
+        match self.store.update(cx, |store, _| store.carried.take()) {
+            Some((id, Carried::Picture(moving))) => {
+                let watch = cx.observe(&moving, |_, _, cx| cx.notify());
+                self.moving = Some((id, moving, watch));
+            }
+            Some((id, Carried::Video(clip))) => self.carried = Some((id, clip)),
+            None => {}
+        }
         let store = self.store.read(cx);
         match (self.phase, store.open.is_some()) {
             (Phase::Shut, true) => {
@@ -112,6 +124,7 @@ impl Focus {
             (_, false) => {
                 self.phase = Phase::Shut;
                 self.last = None;
+                self.carried = None;
                 self.just_copied = false;
             }
             _ => {}
@@ -142,7 +155,9 @@ impl Focus {
         if self.player.as_ref().is_none_or(|(id, _)| *id != image.id) {
             self.stop_playing(window, cx);
             let path = std::path::PathBuf::from(&image.original_path);
-            let player = cx.new(|cx| Player::new(&path, window, cx));
+            let carried = self.carried.take().filter(|(id, _)| *id == image.id);
+            let clip = carried.map(|(_, clip)| clip);
+            let player = cx.new(|cx| Player::new(&path, clip, window, cx));
             self.player = Some((image.id.clone(), player));
         }
         let (_, player) = self.player.as_ref().expect("just made");
@@ -165,7 +180,10 @@ impl Focus {
         if let Some((id, moving, _)) = &self.moving
             && *id == image.id
         {
-            return moving.read(cx).frame.clone();
+            let moving = moving.read(cx);
+            // One from its card is only as sharp as it was there, and plays for ever.
+            moving.change(within, false);
+            return moving.frame.clone();
         }
         self.moving = None;
         let kind = image.file_type.clone().unwrap_or_default().to_lowercase();
@@ -499,7 +517,12 @@ impl Render for Focus {
         let radius = at(if sized { 8. } else { 0. }) * (place.size.width / target.size.width);
 
         let resting = self.phase == Phase::Open;
-        let playing = if resting && is_video(&image) {
+        // One from its card plays on as it grows.
+        let playing_on = matches!(self.phase, Phase::Opening(_))
+            && (self.carried.iter().map(|(id, _)| id))
+                .chain(self.player.iter().map(|(id, _)| id))
+                .any(|id| *id == image.id);
+        let playing = if (resting || playing_on) && is_video(&image) {
             Some(self.play(&image, picture.clone(), window, cx))
         } else {
             self.stop_playing(window, cx);
@@ -546,6 +569,10 @@ impl Render for Focus {
                         .rounded(radius)
                         .object_fit(ObjectFit::Contain)
                         .into_any_element(),
+                })
+                .when(playing_on, |picture| {
+                    // The second click of two isn't for the video.
+                    picture.child(div().absolute().top_0().left_0().size_full().occlude())
                 })
                 .when(resting && !zoomed && !is_video(&image), |picture| {
                     picture.on_drag((), move |_, _, window, cx| {

@@ -262,11 +262,11 @@ async function play(scene, whole) {
         // 1.6.0's cards are always still.
         const [x, y] = step.at;
         const seen = [];
-        for (const n of [1, 2, 3]) {
+        for (const n of step.once ? [1] : [1, 2, 3]) {
           const file = path.join(out, `${step.moves}-${n}.new.png`);
           await sides[1].ask({ do: 'shot', to: file });
           seen.push(await sharp(file).ensureAlpha().extract({ left: (x - 90) * 2, top: (y - 60) * 2, width: 360, height: 240 }).raw().toBuffer());
-          if (n < 3) await sides[1].ask({ do: 'wait', ms: 350 });
+          if (n < 3 && !step.once) await sides[1].ask({ do: 'wait', ms: 350 });
         }
         // The system draws a video, through a hole.
         const is = seen.every((s) => s[3] < 255) ? 'video' : seen.some((s) => !s.equals(seen[0])) ? 'picture' : 'still';

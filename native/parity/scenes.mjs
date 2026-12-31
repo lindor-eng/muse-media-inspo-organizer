@@ -11,7 +11,7 @@ export const tabs = (name, times, back) => ({ tabs: name, times, back });
 const rings = (name, at, covered) => at.flatMap((n, i) => [{ ...tabs(`${name}-tabs`, n - (at[i - 1] ?? 0)), covered }, wait(250), shot(`${name}-${n}`)]);
 export const text = (text) => ({ do: 'type', text });
 /** What a card does under the mouse in ours. */
-const moves = (name, x, y, as) => ({ moves: name, at: [x, y], as });
+const moves = (name, x, y, as, once) => ({ moves: name, at: [x, y], as, once });
 const over = (x, y) => ({ do: 'over', x, y });
 const drop = (x, y, what = {}) => ({ do: 'drop', x, y, ...what });
 const holding = (...steps) => [{ do: 'hold', keys: 'cmd' }, wait(100), ...steps, { do: 'hold', keys: '' }, wait(100)];
@@ -171,6 +171,11 @@ export const scenes = [
     ...right(400, 150), wait(500), shot('playing-menu'), key('escape'), ...click(700, 20), wait(300),
     ...click(1200, 24), { do: 'move', x: 400, y: 150 }, wait(900), moves('video-typing', 400, 150, 'video'), ...click(400, 150), wait(1200), key('escape'), wait(700), ...away, moves('video-left', 400, 150, 'still'), shot('playing-closed'),
     { do: 'move', x: 400, y: 150 }, wait(900), { do: 'carry', x: 400, y: 150 }, over(100, 245), wait(300), drop(100, 245), wait(500), ...away, shot('playing-moved'),
+  ] },
+  // Opened while they play, they go on from there: at once, and with no other time shown.
+  { name: 'playing-on', steps: [
+    ...start, { do: 'move', x: 400, y: 150 }, wait(4000), ...click(400, 150), moves('video-growing', 400, 200, 'video', true), wait(700), { do: 'move', x: 600, y: 300 }, wait(400), shot('video-on'),
+    ...away, key('escape'), wait(700), { do: 'move', x: 383, y: 364 }, wait(2500), shot('gif-before'), ...click(383, 364), shot('gif-growing'), wait(500), shot('gif-on'), ...away, moves('gif-goes-on', 600, 350, 'picture'), key('escape'), wait(700), ...away, shot('gif-closed'),
   ] },
   { name: 'sizes', steps: [...start, key('='), key('='), key('='), wait(500), shot('bigger'), ...Array(7).fill(key('-')), wait(700), shot('smallest'), ...click(1200, 24), text('water'), wait(200), shot('typed')] },
   { name: 'spelling', steps: [

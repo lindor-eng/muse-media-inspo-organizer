@@ -256,8 +256,8 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - **The empty board** stays centred while the import banner shows. 1.6.0 pushes it down and adds a scrollbar.
 
 - **A video or animated picture plays while the mouse is over its card** (asked for on 31 December 2026): on a loop, without
-  sound, from a tenth of a second after the mouse gets there. 1.6.0's cards are always still. Checked by the `playing`
-  scene. A video this Mac can't play stays still, and so will every video on Windows until step 6.
+  sound, from a tenth of a second after the mouse gets there. 1.6.0's cards are always still. Opening it goes on from
+  there, and plays while it grows; 1.6.0 starts from the beginning. Checked by the `playing` and `playing-on` scenes. A video this Mac can't play stays still, and so will every video on Windows until step 6.
 - **While the library is being read** at launch the grid is blank. 1.6.0 says "No images here yet" for a moment.
 - **⌘C on a BMP** copies it. In 1.6.0 nothing happens.
 - **The installer always goes in Applications.** 1.6.0's updates another Muse.app instead if macOS knows of one

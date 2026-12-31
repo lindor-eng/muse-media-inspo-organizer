@@ -74,6 +74,7 @@ impl Clip {
     pub fn view(&self) -> gpui::AnyElement {
         gpui::IntoElement::into_any_element(gpui::Empty)
     }
+    pub fn set_filling(&self, _: bool) {}
     pub fn set_behind(&self, _: gpui::Hsla, _: &mut App) {}
     pub fn showing(&self) -> bool {
         false

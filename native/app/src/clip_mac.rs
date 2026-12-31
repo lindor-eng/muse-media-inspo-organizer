@@ -8,8 +8,8 @@ use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_app_kit::NSView;
 use objc2_av_foundation::{
-    AVLayerVideoGravityResize, AVPlayerItem, AVPlayerItemStatus, AVPlayerLayer, AVPlayerLooper,
-    AVPlayerLooperStatus, AVQueuePlayer,
+    AVLayerVideoGravityResize, AVLayerVideoGravityResizeAspect, AVPlayerItem, AVPlayerItemStatus,
+    AVPlayerLayer, AVPlayerLooper, AVPlayerLooperStatus, AVQueuePlayer,
 };
 use objc2_core_graphics::CGColor;
 use objc2_core_media::{CMTime, kCMTimeZero};
@@ -37,21 +37,33 @@ impl Clip {
             let looper = AVPlayerLooper::playerLooperWithPlayer_templateItem(&player, &item);
             let layer = AVPlayerLayer::playerLayerWithPlayer(Some(&player));
             layer.setBackgroundColor(Some(&CGColor::new_generic_rgb(0., 0., 0., 1.)));
-            if fill && let Some(gravity) = AVLayerVideoGravityResize {
-                layer.setVideoGravity(gravity);
-            }
             let host = NSView::new(mtm);
             host.setLayer(Some(&layer));
             host.setWantsLayer(true);
             // The view is new and has no superview, as GPUI asks.
             let view = NativeView::new(NonNull::from(&*host).cast(), window, cx)?;
             player.play();
-            Ok(Self {
+            let clip = Self {
                 player,
                 looper,
                 layer,
                 view,
-            })
+            };
+            clip.set_filling(fill);
+            Ok(clip)
+        }
+    }
+
+    pub fn set_filling(&self, fill: bool) {
+        unsafe {
+            let gravity = if fill {
+                AVLayerVideoGravityResize
+            } else {
+                AVLayerVideoGravityResizeAspect
+            };
+            if let Some(gravity) = gravity {
+                self.layer.setVideoGravity(gravity);
+            }
         }
     }
 
