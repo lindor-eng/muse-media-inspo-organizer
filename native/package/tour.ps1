@@ -134,8 +134,9 @@ if ($engine) {
   Save-Screen "11-fetching"
   Wait-Until "the engine fetched" { Test-Path "$data/ollama/ollama.exe" } 400
   Wait-Until "the engine running" { Get-Process ollama -ErrorAction SilentlyContinue } 90
-  Start-Sleep 15
-  Save-Screen "12-engine"
+  Wait-Until "a model arriving" { (Get-ChildItem "$data/ollama-models" -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum -gt 100MB } 180
+  Start-Sleep 3
+  Save-Screen "12-model"
 }
 
 $null = (Running)[0].CloseMainWindow()

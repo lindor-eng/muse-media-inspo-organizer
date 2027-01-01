@@ -2,7 +2,7 @@
 
 Everything Muse 1.6.0 does, from its source. An item is ticked only when the Rust app does it on a
 Mac and the check named at the end of the line has passed. `[~]` means the core does it and that check
-passed, but the app's window doesn't use it yet. The Windows equivalents come afterwards.
+passed, but the app's window doesn't use it yet. Section 17 has what's different on Windows.
 
 **Checks**
 
@@ -221,6 +221,31 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - [ ] **PKG-04** 1.6.0's own updater offers it, installs it and opens it with the library, settings and pairing intact. H Rehearsed on 31 December 2026 on a copy of the real library (162 pictures), without its pairing: opened twice, every row and file the same afterwards, but for 2.0's own `native_opened`, and the copy made first the same as the original. Then installed over the real 1.6.0 from the installer: every picture, tag, setting and the pairing kept. Still to be seen: 1.6.0's own updater doing it.
 - [x] **PKG-05** Launch time, memory, scrolling and size measured against 1.6.0. H (`package/measure.mjs` and `package/scroll.mjs`, with the screen unlocked.) Middle of three on this Mac with a library of 162: window after 254 ms (1.6.0: 426), pictures after 403 ms (613), 188 MB of memory (403), 583 MB on disk (897), installer 194 MB (319). With 10,000, after scrolling: 566–580 MB (1.6.0: 1,021 to 1,901). Scrolling is under GRD-09.
 
+## 17. Windows
+
+The same code as on the Mac, but for what follows. 1.6.0 was never released for Windows, so there's
+nothing to compare with.
+
+- **G**: seen or checked on GitHub's Windows machine, in the installed app (`package/tour.ps1`) or by a
+  test there. It has no graphics card, so it says nothing about speed.
+- **P**: to be tried on a real PC.
+
+- [x] **WIN-01** An installer for one person, without administrator, unsigned (Windows warns about an unknown publisher). Updating waits for Muse to quit and opens it again. Uninstalling keeps the library and settings, and removes the AI engine and models. G
+- [x] **WIN-02** Dark title bar; a menu bar painted to match, with Alt, F10 and the arrows; items that can't be used are grey; it's hidden in full screen (F11). Windows' own colours with high contrast. G, but for high contrast
+- [x] **WIN-03** The window fits the screen when that's smaller than 1400 × 900. G
+- [x] **WIN-04** Closing the window quits, as Windows apps do. Opening Muse again brings the first one forward. G
+- [x] **WIN-05** Blur beneath dialogs, and the focus ring, as on the Mac. G
+- [x] **WIN-06** Pictures and videos arrive from the extension's address. G
+- [ ] **WIN-07** Videos play on their cards, go on from there when opened, and loop. G; how smoothly, and with sound: P
+- [x] **WIN-08** The AI engine (1.5 GB) is downloaded with the models, checked against its published checksum, and goes on from where it stopped. It stops with Muse, even if Muse is stopped by force. G, but for by force
+- [ ] **WIN-09** Describing, tagging and searching with the models, on the graphics card. P
+- [ ] **WIN-10** Dragging files in from Explorer, and out to other apps. P
+- [ ] **WIN-11** Pairing and syncing with a Mac, both ways. The key is kept with Windows' own encryption for this person. P; the protocol is checked on the Mac (`parity/sync.mjs`)
+- [ ] **WIN-12** Choosing files and folders, exporting and importing a library, Show in Explorer, copying a picture. P
+- [ ] **WIN-13** Installing the extension from Muse opens the browser's extensions page. P
+- [ ] **WIN-14** More than one screen, and screens at 125%, 150% and 200%. P
+- [ ] **WIN-15** Check for Updates… says "Up to date". G Downloading and installing one, checked against GitHub's checksum: P, once there's a later version
+
 ## Better than 1.6.0 on purpose
 
 - Names in zips macOS makes. They're UTF-8 without saying so, and 1.6.0 reads them as DOS text: a folder
@@ -257,7 +282,7 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 
 - **A video or animated picture plays while the mouse is over its card** (asked for on 31 December 2026): on a loop, without
   sound, from a tenth of a second after the mouse gets there. 1.6.0's cards are always still. Opening it goes on from
-  there, and plays while it grows; 1.6.0 starts from the beginning. Checked by the `playing` and `playing-on` scenes. A video this Mac can't play stays still, and so will every video on Windows until step 6.
+  there, and plays while it grows; 1.6.0 starts from the beginning. Checked by the `playing` and `playing-on` scenes. A video the computer can't play stays still.
 - **The card menu while adding a tag** keeps its width. 1.6.0's gets wider the more tags match what's typed.
 - **While the library is being read** at launch the grid is blank. 1.6.0 says "No images here yet" for a moment.
 - **⌘C on a BMP** copies it. In 1.6.0 nothing happens.
