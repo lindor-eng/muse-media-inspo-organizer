@@ -1,6 +1,6 @@
 # Installs Muse on a Windows machine nobody uses (GitHub's), tries it as someone would, and leaves
 # pictures of the screen in the folder it's given. Never on a real one: it ends by uninstalling.
-param([Parameter(Mandatory)] [string] $out)
+param([Parameter(Mandatory)] [string] $out, [switch] $engine)
 $ErrorActionPreference = "Stop"
 if (-not $env:CI) { throw "This is only for a machine nobody uses" }
 $null = New-Item -ItemType Directory -Force $out
@@ -91,13 +91,22 @@ Press "{F11}" 2000
 Press "^," 1500
 Save-Screen "6-settings"
 Press "{ESC}" 800
-# The newest is first: the video.
-Click 330 200 2
+# The video is last, and plays under the mouse: red for two seconds, then blue.
+$null = [Tour.Mouse]::SetCursorPos(560, 560)
+Start-Sleep -Milliseconds 1200
+Save-Screen "7-hover-red"
 Start-Sleep 2
-Save-Screen "7-video"
-Press "{RIGHT}" 1500
+Save-Screen "7-hover-blue"
+Click 600 560 2
+Start-Sleep -Milliseconds 400
+foreach ($n in 1..4) { Save-Screen "8-video-$n"; Start-Sleep 1 }
+Press "{LEFT}" 1500
 Save-Screen "8-picture"
 Press "{ESC}" 800
+Press "{TAB}"
+Save-Screen "8-ring-1"
+Press "{TAB}"; Press "{TAB}"
+Save-Screen "8-ring-2"
 
 # Opening it again brings this one forward.
 $null = (New-Object -ComObject Shell.Application).MinimizeAll()
@@ -118,9 +127,22 @@ Wait-Until "updated and opened again" { (Running).Count -eq 1 } 60
 Start-Sleep 5
 Save-Screen "10-updated"
 
+# The AI engine, for real: 1.5 GB, so only when asked. The models after it are too much for here.
+if ($engine) {
+  Click 511 431
+  Start-Sleep 5
+  Save-Screen "11-fetching"
+  Wait-Until "the engine fetched" { Test-Path "$data/ollama/ollama.exe" } 400
+  Wait-Until "the engine running" { Get-Process ollama -ErrorAction SilentlyContinue } 90
+  Start-Sleep 15
+  Save-Screen "12-engine"
+}
+
 $null = (Running)[0].CloseMainWindow()
 Wait-Until "closing the window quits" { (Running).Count -eq 0 }
+Wait-Until "nothing of the engine left running" { -not (Get-Process ollama -ErrorAction SilentlyContinue) }
 Start-Process "$home_/unins000.exe" "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait
 Wait-Until "uninstalled" { -not (Test-Path "$home_/Muse.exe") }
+if (Test-Path "$data/ollama") { throw "The engine was left behind" }
 if (-not (Test-Path "$data/library/library.db")) { throw "The library went with it" }
 Get-Content "$out/log.txt"

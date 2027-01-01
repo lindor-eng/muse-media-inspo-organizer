@@ -42,6 +42,10 @@ fn tiny() -> Div {
 
 fn explain(none: Option<NoneSimilar>) -> &'static str {
     match none {
+        // There it's downloaded, and there's no console to look in.
+        Some(NoneSimilar::OllamaUnavailable) if cfg!(windows) => {
+            "Ollama isn't running — the AI server is needed for similarity. Relaunch Muse, and download the AI model if it asks."
+        }
         Some(NoneSimilar::OllamaUnavailable) => {
             "Ollama isn't running — the AI server is needed for similarity. Confirm the bundled Ollama process is up (check the main process console) or relaunch Muse."
         }

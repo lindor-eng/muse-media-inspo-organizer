@@ -36,8 +36,11 @@ jobs:
       - run: cargo test --release --locked
       - run: node package/windows.mjs --quick
       - name: Install Muse and look around
-        timeout-minutes: 8
-        run: ./package/tour.ps1 "$env:RUNNER_TEMP/muse-seen"
+        timeout-minutes: 18
+        env:
+          # Fetching the real AI engine takes a while: only for a commit that says [engine].
+          ENGINE: ${{ contains(github.event.head_commit.message, '[engine]') }}
+        run: ./package/tour.ps1 "$env:RUNNER_TEMP/muse-seen" -engine:($env:ENGINE -eq "true")
       - uses: actions/upload-artifact@v7
         if: always()
         with:
