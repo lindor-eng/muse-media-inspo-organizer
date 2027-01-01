@@ -1,70 +1,28 @@
 # Muse
 
-A local macOS desktop app for collecting, organizing, and searching design reference — images and short video clips alike. Built with Electron, React, and TypeScript. Includes optional AI-powered auto-tagging and natural language search, powered by a bundled Ollama engine that runs entirely on-device.
+A native Mac app for collecting, organizing, and searching design reference: images and short video clips alike. Written in Rust. Includes optional AI-powered auto-tagging and natural language search, powered by a bundled Ollama engine that runs entirely on-device.
 
 **Supported formats:** JPG, PNG, GIF, WebP, SVG, TIFF, BMP, and MP4 / MOV / M4V video.
 
-## Prerequisites
+## Install
 
-- **Node.js 22+** (check with `node -v`)
-- **macOS** (Apple Silicon or Intel)
+Download `Muse-Installer-<version>-arm64.pkg` from the [latest release](https://github.com/lindor-eng/muse-media-inspo-organizer/releases/latest) and open it. If you already have Muse, choose **File → Check for Updates…** instead.
 
-Neither Ollama nor ffmpeg is a prerequisite. Both are downloaded at build time (and on `npm start`), pinned to a specific version and checksum:
+Muse needs macOS 12 or later on Apple Silicon. It's signed and notarized by Apple. A Windows version is being tested and isn't released yet.
 
-| Binary | Fetched into | By | First fetch |
-|--------|--------------|----|-------------|
-| Ollama engine | `resources/ollama/` | `scripts/fetch-ollama.mjs` | ~138 MB |
-| ffmpeg | `resources/ffmpeg/` | `scripts/fetch-ffmpeg.mjs` | ~27 MB |
+### Coming from 1.6.0 or earlier
 
-ffmpeg decodes video on import: it pulls the poster frame shown in the grid, reads the clip's duration, and samples the frames the vision model reads to write a description.
-
-## Getting Started
-
-```bash
-# Clone the repo
-git clone https://github.com/lindor-eng/muse-media-inspo-organizer.git
-cd muse-media-inspo-organizer
-
-# Install dependencies
-npm install
-
-# Start the app in development mode
-npm start
-```
-
-The app will open an Electron window with hot-reload enabled for the renderer process.
-
-## Project Structure
-
-```
-src/
-├── main/                 # Electron main process
-│   ├── index.ts          # Window creation, IPC registration
-│   ├── ipc-handlers.ts   # All IPC handler registrations
-│   ├── database/         # SQLite schema + repositories
-│   ├── importer.ts       # Import pipeline (files, folders, zips, URLs, buffers)
-│   ├── import-scan.ts    # Expands dropped folders/zips into media + folder structure
-│   ├── video.ts          # ffmpeg: poster frames, duration, vision contact sheets
-│   ├── drag-out.ts       # Drag items out to Finder as their original files
-│   ├── color-extractor.ts
-│   └── ai/              # Ollama integration (vision + text embeddings)
-├── renderer/            # React frontend
-│   ├── components/      # UI components (layout, grid, detail, sidebar)
-│   ├── stores/          # Zustand state management
-│   └── lib/             # IPC wrappers
-└── preload/
-    └── preload.ts       # contextBridge + file drop handling
-```
+Muse 2.0 replaces the Electron app with a native one. It opens the same library, so your images, boards, tags, settings and paired Macs carry over. Before 2.0 first opens your library, it saves a copy of the database beside it as `library-before-2.0.db`. Macs still on 1.6.0 keep syncing with Macs on 2.0.
 
 ## Browser Extension
 
-`browser-extension/` has **Send to Muse**, a Chrome extension. Click its toolbar icon, hover any image or video on a page, and click to add it to your library. To install it, choose **File → Install Browser Extension…** in Muse. Muse opens your browser's Extensions page and walks you through loading the extension. See [browser-extension/README.md](browser-extension/README.md).
+`browser-extension/` has **Send to Muse**, a Chrome extension. Click its toolbar icon, hover over any image or video on a page, and click to add it to your library. To install it, choose **File → Install Browser Extension…** in Muse. Muse opens your browser's Extensions page and walks you through loading the extension. See [browser-extension/README.md](browser-extension/README.md).
 
 ## Sync Between Macs
 
-Muse can keep its library the same on your other Macs while they're on the same network. Click the gear beside your name (or **Muse → Settings…**, ⌘,), turn on **Sync this library** on each Mac, then click **Pair…** on one of them and check that both show the same six digits. The two libraries merge; from then on images, videos, folders, tags, notes and AI descriptions sync both ways within seconds while both Macs have Muse open, and a Mac that was away catches up when it's back.
+Muse can keep its library the same on your other Macs while they're on the same network. Click the gear beside your name (or **Muse → Settings…**, ⌘,), turn on **Sync this library** on each Mac, then click **Pair…** on one of them and check that both show the same six digits. The two libraries merge; from then on images, videos, boards, tags, notes and AI descriptions sync both ways within seconds while both Macs have Muse open, and a Mac that was away catches up when it's back.
 
-While a sync is running, double arrows spin beside your name; hover them to see how many files are left. When it finishes, a toast says what changed (for example "412 added · 3 removed · 7 changed"). Syncing runs in the background and never stops you using Muse.
+While a sync is running, double arrows spin beside your name; hover over them to see how many files are left. When it finishes, a toast says what changed (for example "412 added · 3 removed · 7 changed"). Syncing runs in the background and never stops you using Muse.
 
 Only paired Macs can connect, and everything they send each other is encrypted. The first time sync is turned on, macOS asks to let Muse find devices on the local network; it needs that.
 
@@ -81,59 +39,114 @@ The gear beside your name (or ⌘,) opens Settings:
 
 ## AI Features (Optional)
 
-The app bundles and manages its own Ollama server — there's nothing to install or start by hand. On first launch it offers to download the two models it needs:
+The app bundles and manages its own Ollama server, so there's nothing to install or start by hand. On first launch it offers to download the two models it needs:
 
 | Model | Size | Used for |
 |-------|------|----------|
 | `qwen3-vl:8b-instruct` | ~6 GB | Vision: auto-tagging, alt text, descriptions (stills and video alike) |
 | `nomic-embed-text` | ~274 MB | Text embeddings for similarity + natural language search |
 
-Models are stored in `userData/ollama-models`. If you decline (or the download fails), the app works normally — the AI features simply stay unavailable, and you can retry any time from **File → Update AI Model**.
+Models are stored in `~/Library/Application Support/Muse/ollama-models`. If you decline (or the download fails), the app works normally without the AI features, and you can retry any time from **File → Update AI Model…**.
 
 If you already have an Ollama server on `127.0.0.1:11434`, the app attaches to it instead of spawning its own.
 
-## Scripts
+## Building from Source
+
+You need a Mac with Apple Silicon and:
+
+- **Rust** (stable; 1.101 is what it's tested with), from [rustup.rs](https://rustup.rs)
+- **Node.js 22+**, for the fetch and packaging scripts
+- **Xcode Command Line Tools** (`xcode-select --install`)
+
+```bash
+git clone https://github.com/lindor-eng/muse-media-inspo-organizer.git
+cd muse-media-inspo-organizer
+
+# libvips, which reads the images, comes from here
+npm install
+
+# The AI engine and the video decoder
+npm run fetch:ollama
+npm run fetch:ffmpeg
+
+# Run Muse with a library of its own
+cd native
+MUSE_USER_DATA_DIR="$HOME/muse-dev" cargo run --release -p muse
+```
+
+A copy built this way won't start without `MUSE_USER_DATA_DIR`. That keeps it out of the library of the Muse you have installed.
+
+Ollama and ffmpeg are pinned to a version and checksum, and are gitignored:
+
+| Binary | Fetched into | By | First fetch |
+|--------|--------------|----|-------------|
+| Ollama engine | `resources/ollama/` | `scripts/fetch-ollama.mjs` | ~138 MB |
+| ffmpeg | `resources/ffmpeg/` | `scripts/fetch-ffmpeg.mjs` | ~27 MB |
+
+ffmpeg reads video on import: it makes the still shown in the grid, reads the clip's duration, and samples the frames the vision model describes. macOS plays the video itself.
+
+### Commands
+
+Run these in `native/`:
 
 | Command | Description |
 |---------|-------------|
-| `npm start` | Start the app in development mode |
-| `npm run package` | Package the app for distribution |
-| `npm run make` | Create distributable installers |
-| `npm run lint` | Run ESLint |
-| `node scripts/verify-sync.mjs` | End-to-end check of library sync: three libraries syncing on loopback |
-| `npm run fetch:ollama` | Fetch/refresh the bundled Ollama engine (`--force` to re-download) |
-| `npm run fetch:ffmpeg` | Fetch/refresh the bundled ffmpeg decoder (`--force` to re-download) |
+| `cargo run --release -p muse` | Build and run Muse (set `MUSE_USER_DATA_DIR`, as above) |
+| `cargo test --release` | Run the tests |
+| `cargo clippy` / `cargo fmt` | Lint and format |
+| `node parity/sync.mjs` | Check syncing between several libraries, including with 1.6.0 |
+| `node package/mac.mjs --preview` | Build `Muse Preview.app`, which has its own library and can sit beside the real Muse |
+| `node package/mac.mjs` | Build, sign and notarize the installer |
+
+Packaging signs the app, so it needs Developer ID certificates; the installer also needs a notary profile. `package/mac.mjs` explains both.
+
+## Project Structure
+
+```
+native/                  # Muse 2.0, in Rust
+├── app/                 # The window: grid, focus view, sidebar, settings, menus
+├── core/                # Everything else, without a window
+│   └── src/
+│       ├── db/          # SQLite schema and queries
+│       ├── import.rs    # Import files, folders, zips, URLs and clipboard images
+│       ├── video.rs     # ffmpeg: stills, duration, frames for the vision model
+│       ├── ai/          # Ollama: descriptions, tags, embeddings, search
+│       └── sync/        # Pairing and syncing between computers
+├── package/             # Builds the apps and installers
+├── parity/              # Compares 2.0 with 1.6.0 on the same library
+├── vendor/              # Parts of GPUI with our changes, marked "Muse:"
+└── PARITY.md            # What 1.6.0 does, and how each item was checked
+browser-extension/       # Send to Muse
+scripts/                 # Fetches Ollama and ffmpeg
+src/                     # Muse 1.6.0, in Electron, kept to compare with
+```
 
 ## Tech Stack
 
-- **Electron 41** — Desktop shell
-- **React 19 + TypeScript** — Frontend
-- **Tailwind CSS 4** — Styling
-- **Zustand 5** — State management
-- **SQLite (better-sqlite3)** — Local database
-- **sharp** — Thumbnail generation and frame tiling
-- **ffmpeg** — Bundled video decoder (poster frames, duration, frame sampling)
-- **node-vibrant** — Color palette extraction
-- **Ollama + Qwen3-VL** — Bundled on-device AI for auto-tagging and search
+- **Rust**: the whole app
+- **GPUI**: window and drawing, on the GPU
+- **SQLite + sqlite-vec**: local database and vector search
+- **libvips**: reading images and making thumbnails
+- **AVFoundation**: video playback
+- **ffmpeg**: bundled; stills, duration and frame sampling
+- **Ollama + Qwen3-VL**: bundled on-device AI for auto-tagging and search
 
 ## Contributing
 
-1. Fork the repo and clone locally
-2. Create a branch for your feature: `git checkout -b feature/my-feature`
-3. Install dependencies: `npm install`
-4. Run the app: `npm start`
-5. Make your changes — the renderer hot-reloads, but main process changes require a restart
-6. Run the linter: `npm run lint`
-7. Commit your changes and push to your fork
-8. Open a pull request against `main`
+1. Fork the repo and clone it
+2. Create a branch: `git checkout -b feature/my-feature`
+3. Build and run Muse as described in [Building from Source](#building-from-source)
+4. Make your changes in `native/`
+5. Run `cargo fmt`, `cargo clippy` and `cargo test --release`
+6. Commit, push to your fork, and open a pull request against `main`
 
 ### Notes for Contributors
 
-- The library lives outside the repo, under Electron's `userData` directory: `library/library.db`, plus `library/originals/` and `library/thumbnails/` — all created automatically on first launch
-- `resources/ollama/` and `resources/ffmpeg/` are gitignored; both are fetched at build time and are far too large for git
-- The bundled ffmpeg is a GPLv3 build (no `--enable-nonfree`). Distributing it obliges you to offer its corresponding source — upstream build scripts and pins are documented at the top of `scripts/fetch-ffmpeg.mjs`. Never re-pin to an `--enable-nonfree` build; those cannot be redistributed at all, and the fetch script fails the build if it detects one
-- The preload script handles external file drops since `webUtils.getPathForFile()` only works in the preload context; folders and zips are expanded in main by `import-scan.ts`, which mirrors their structure into Muse folders
-- IPC communication follows the pattern: renderer calls `window.electronAPI.*` → preload invokes `ipcRenderer.invoke` → main handles in `ipc-handlers.ts`
+- The library lives outside the repo, in `~/Library/Application Support/Muse/library` for the installed app: `library.db`, `originals/` and `thumbnails/`. All are created on first launch
+- `library.db` keeps absolute paths. A copied library still points at the original's files, so don't test with one unless you've changed them
+- The browser extension always sends to port 47821, which only one Muse can use at a time. Quit the installed one to try captures with yours
+- Every push that changes `native/` is built and tried on Windows by GitHub Actions
+- The bundled ffmpeg is a GPLv3 build (no `--enable-nonfree`). Distributing it obliges you to offer its corresponding source. Upstream build scripts and pins are documented at the top of `scripts/fetch-ffmpeg.mjs`. Never re-pin to an `--enable-nonfree` build: those can't be redistributed at all, and the fetch script fails if it detects one
 
 ## License
 

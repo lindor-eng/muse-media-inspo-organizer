@@ -1,0 +1,4 @@
+You are judging whether an image belongs on a moodboard.
+Moodboard brief: "{brief}"{excluded}
+
+Score how well THIS image fits the brief, 0-10 (10 = perfect fit, 0 = unrelated or contains excluded content). Reason must be ONE short sentence, under 15 words.

@@ -1,0 +1,26 @@
+[workspace]
+resolver = "3"
+members = ["app", "core", "spike"]
+exclude = ["vendor"]
+
+[workspace.package]
+version = "2.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[patch.crates-io]
+gpui_platform_apple = { path = "vendor/gpui_platform_apple" }
+gpui_platform_windows = { path = "vendor/gpui_platform_windows" }
+gpui_renderer_d3d11 = { path = "vendor/gpui_renderer_d3d11" }
+
+# Everyday optimised builds link quickly; `--profile dist` is what ships.
+[profile.release]
+debug = false
+incremental = true
+
+[profile.dist]
+inherits = "release"
+lto = "thin"
+codegen-units = 1
+incremental = false

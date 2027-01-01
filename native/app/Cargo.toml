@@ -1,0 +1,79 @@
+[package]
+name = "muse"
+description = "Muse's window."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Lets a script click, type and take screenshots without showing the window (`src/driver.rs`).
+driver = ["gpui_platform/test-support"]
+
+[dependencies]
+anyhow = "1"
+futures = "0.3"
+gpui = "=0.3.0"
+gpui_platform = { version = "=0.3.0", features = ["font-kit", "runtime_shaders"] }
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "png", "webp"] }
+log = "0.4.35"
+muse-core = { path = "../core" }
+raw-window-handle = "0.6"
+rusty-leveldb = "4.0.2"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1"
+smallvec = "1"
+tempfile = "3"
+unicode-segmentation = "1"
+
+[build-dependencies]
+embed-resource = "3.0.12"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6.5"
+objc2-app-kit = "0.3.2"
+objc2-av-foundation = { version = "0.3.2", features = ["objc2-core-media", "objc2-quartz-core"] }
+objc2-core-graphics = "0.3.2"
+objc2-core-media = "0.3.2"
+objc2-foundation = "0.3.2"
+objc2-quartz-core = "0.3.2"
+objc2-uniform-type-identifiers = "0.3.2"
+objc2-video-toolbox = "0.3.2"
+
+[target.'cfg(windows)'.dependencies]
+# `implement` expands to paths in this crate.
+windows-core = "0.62.2"
+windows = { version = "0.62.2", features = [
+    "Win32_Globalization",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
+    "Win32_Media",
+    "Win32_Media_MediaFoundation",
+    "Win32_Security",
+    "Win32_System_Com",
+    "Win32_System_DataExchange",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_System_Power",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+    "Win32_System_Time",
+    "Win32_UI_Accessibility",
+    "Win32_UI_Controls",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+] }

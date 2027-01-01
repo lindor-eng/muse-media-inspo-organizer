@@ -1,0 +1,42 @@
+//! Tailwind's colours in Display P3. Written by `assets/make.mjs`.
+#![allow(dead_code)]
+
+pub const AMBER_200: u32 = 0xfae792;
+pub const AMBER_300: u32 = 0xf8d455;
+pub const AMBER_400: u32 = 0xf5bc1e;
+pub const AMBER_500: u32 = 0xf09e0f;
+pub const AMBER_900: u32 = 0x723715;
+pub const BLUE_200: u32 = 0xc4dafc;
+pub const BLUE_300: u32 = 0x9ac4fd;
+pub const BLUE_400: u32 = 0x65a0fd;
+pub const BLUE_500: u32 = 0x447dfc;
+pub const BLUE_600: u32 = 0x2c5cf2;
+pub const BLUE_700: u32 = 0x2346dd;
+pub const BLUE_800: u32 = 0x223bb1;
+pub const BLUE_900: u32 = 0x233889;
+pub const BLUE_950: u32 = 0x192452;
+pub const GRAY_50: u32 = 0xf9fafb;
+pub const GRAY_100: u32 = 0xf3f4f6;
+pub const GRAY_200: u32 = 0xe5e7eb;
+pub const GRAY_300: u32 = 0xd2d5db;
+pub const GRAY_400: u32 = 0x9aa1ad;
+pub const GRAY_500: u32 = 0x6b7281;
+pub const GRAY_600: u32 = 0x4c5564;
+pub const GRAY_700: u32 = 0x384151;
+pub const GRAY_800: u32 = 0x202937;
+pub const GRAY_900: u32 = 0x121827;
+pub const GRAY_950: u32 = 0x040711;
+pub const GREEN_300: u32 = 0x99efae;
+pub const GREEN_400: u32 = 0x66dc7e;
+pub const GREEN_500: u32 = 0x4fc65f;
+pub const GREEN_900: u32 = 0x26532f;
+pub const PURPLE_400: u32 = 0xb87efe;
+pub const PURPLE_500: u32 = 0xa14dfd;
+pub const PURPLE_600: u32 = 0x8b21f1;
+pub const RED_300: u32 = 0xf4a6a5;
+pub const RED_400: u32 = 0xee6e6c;
+pub const RED_500: u32 = 0xe64341;
+pub const RED_600: u32 = 0xd42422;
+pub const RED_800: u32 = 0x911f1c;
+pub const RED_900: u32 = 0x77221f;
+pub const YELLOW_500: u32 = 0xe6b313;
