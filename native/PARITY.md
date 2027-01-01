@@ -22,12 +22,12 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - [x] **APP-01** Opens at 1400 × 900, minimum 900 × 600, standard title bar. S
 - [x] **APP-02** Closing the window keeps Muse running; clicking the Dock icon opens it again. Quitting stops the AI engine. H (`about` closes the window and opens it again as the Dock does; `package/check.mjs` quits with the real engine running.)
 - [x] **APP-03** `MUSE_USER_DATA_DIR` moves everything Muse stores, for development copies. T
-- [ ] **APP-04** Always dark. Only system-drawn controls (checkboxes, pop-up menus, number fields) follow the light/dark setting, live (`getTheme`, `onThemeChange`). S
-- [ ] **APP-05** Muse menu: About, Settings… ⌘, · Services · Hide, Hide Others, Show All · Quit. H (`about`: same items, order and shortcuts. Still to try: choosing them.)
-- [ ] **APP-06** File menu: Import Files or Folders… ⌘O · Export Library… · Import Library… · Install Browser Extension… · Update AI Model… · Check for Updates… Each opens its dialog in the window (`onMenuEvent`). H (`about`: same items, order and shortcuts. Still to try: choosing them.) Export and Import Library tried in Muse Preview.
-- [ ] **APP-07** Edit menu: Undo, Redo, Cut, Copy, Paste, Paste and Match Style, Delete, Select All, Substitutions, Speech; they work in every text field. H (`about`: same items, order and shortcuts. Still to try: choosing them.) Start Speaking tried in Muse Preview.
-- [ ] **APP-08** View menu: Actual Size ⌘0, Zoom In ⌘+, Zoom Out ⌘− scale the whole interface, half a step at a time and ten either way (`carried` does this); Toggle Full Screen. (Reload and Developer Tools are dropped on purpose.) H
-- [ ] **APP-09** Window menu: Minimize, Zoom, Bring All to Front. H (`about`: same items, order and shortcuts. Still to try: choosing them.)
+- [x] **APP-04** Always dark. Only system-drawn controls (checkboxes, pop-up menus, number fields) follow the light/dark setting, live (`getTheme`, `onThemeChange`). S Tried by hand in Muse Preview, 31 December 2026.
+- [x] **APP-05** Muse menu: About, Settings… ⌘, · Services · Hide, Hide Others, Show All · Quit. H (`about`: same items, order and shortcuts.) Tried by hand in Muse Preview, 31 December 2026.
+- [x] **APP-06** File menu: Import Files or Folders… ⌘O · Export Library… · Import Library… · Install Browser Extension… · Update AI Model… · Check for Updates… Each opens its dialog in the window (`onMenuEvent`). H (`about`: same items, order and shortcuts.) Export and Import Library tried in Muse Preview. Tried by hand in Muse Preview, 31 December 2026.
+- [x] **APP-07** Edit menu: Undo, Redo, Cut, Copy, Paste, Paste and Match Style, Delete, Select All, Substitutions, Speech; they work in every text field. H (`about`: same items, order and shortcuts.) Start Speaking tried in Muse Preview. Tried by hand in Muse Preview, 31 December 2026.
+- [x] **APP-08** View menu: Actual Size ⌘0, Zoom In ⌘+, Zoom Out ⌘− scale the whole interface, half a step at a time and ten either way (`carried` does this); Toggle Full Screen. (Reload and Developer Tools are dropped on purpose.) H Tried by hand in Muse Preview, 31 December 2026.
+- [x] **APP-09** Window menu: Minimize, Zoom, Bring All to Front. H (`about`: same items, order and shortcuts.) Tried by hand in Muse Preview, 31 December 2026.
 - [x] **APP-10** Thin 6 px scrollbars in the same greys; hidden where 1.6.0 hides them. S
 - [x] **APP-11** Interface choices saved by 1.6.0 carry over on first launch: thumbnail height, sidebar width, Boards and Tags collapsed, and the View menu's zoom, which it kept in `Preferences`. T
 - [x] **APP-12** New in 2.0: `library.db` is backed up before 2.0 first opens it. T
@@ -106,9 +106,9 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - [x] **LIB-02** `chooseOpenLibraryBundle`, `inspectImportLibrary`: counts, duplicates, both thumbnails; "not a Muse export" error. C
 - [x] **LIB-03** `applyImportLibrary`, `onLibraryImportProgress`: keep or replace; boards, tags, colours, embeddings; older bundles; nothing changes if a file copy fails. C T
 - [x] **LIB-04** `cancelImportLibrary`; leftover temporary folders removed after an hour. T
-- [~] **LIB-05** `startDrag`: drags copies, never the library's own files, named as shown in Muse with the stored type's extension, "photo 2.jpg" for clashes, original dates; 128 pt picture. T H
+- [x] **LIB-05** `startDrag`: drags copies, never the library's own files, named as shown in Muse with the stored type's extension, "photo 2.jpg" for clashes, original dates; 128 pt picture. T H Tried by hand in Muse Preview, 31 December 2026.
 - [x] **LIB-06** Copies are cleared at launch and after an hour; dropping them back on Muse imports nothing. T
-- [ ] **LIB-07** `copyImageToClipboard`: the original at full size, pasted into other apps. For a video nothing is copied and no message shows. T H
+- [x] **LIB-07** `copyImageToClipboard`: the original at full size, pasted into other apps. For a video nothing is copied and no message shows. T H Tried by hand in Muse Preview, 31 December 2026.
 
 ## 8. Trash, updates and browser extension
 
@@ -119,7 +119,7 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - [x] **SVC-05** Capture server on 127.0.0.1:47821: only the extension's ID and loopback hosts, 512 MB limit, same answers and errors; never fetches an address. T
 - [x] **SVC-06** Captures: type from the response, unsupported stills become PNG, chosen board, banner and grid refresh. T
 - [x] **SVC-07** The extension folder is copied beside the library at every launch. T (`package/check.mjs`)
-- [ ] **SVC-08** `installBrowserExtension`: browser choice, dialog text, path on the clipboard, opens the Extensions page. H
+- [x] **SVC-08** `installBrowserExtension`: browser choice, dialog text, path on the clipboard, opens the Extensions page. H Tried by hand in Muse Preview, 31 December 2026.
 - [x] **SVC-09** `getExtensionStatus`; the server starts and stops with its switch. T
 - [ ] **SVC-10** The extension in Chrome captures an image and a video into the Rust app. H The extension works with Muse Preview: a picture came through on 31 December 2026. Still to try: a video.
 
@@ -142,13 +142,13 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 ## 10. Main window (`renderer/App.tsx`, `R/layout/AppShell.tsx`)
 
 - [x] **WIN-01** Sidebar, grid and details layout. S
-- [ ] **WIN-02** Drop overlay: appears for files and browser drags, never for Muse's own; goes 180 ms after the drag stops, and on Esc, drop or losing focus. S H
-- [ ] **WIN-03** Dropping files, folders, zips and browser images imports into the open board (`setCurrentFolder`, `importFiles`, `getPathForFile`). H
-- [ ] **WIN-04** ⌘V outside a text field imports an image or address, with no board. H
+- [x] **WIN-02** Drop overlay: appears for files and browser drags, never for Muse's own; goes 180 ms after the drag stops, and on Esc, drop or losing focus. S H Tried by hand in Muse Preview, 31 December 2026.
+- [ ] **WIN-03** Dropping files, folders, zips and browser images imports into the open board (`setCurrentFolder`, `importFiles`, `getPathForFile`). H Said to work on 31 December 2026, but nothing new was in the preview's library afterwards, so still to be seen.
+- [ ] **WIN-04** ⌘V outside a text field imports an image or address, with no board. H Said to work on 31 December 2026, but nothing new was in the preview's library afterwards, so still to be seen.
 - [x] **WIN-05** + = − _ change thumbnail height by 24, not in a text field or the focus view. T
 - [x] **WIN-06** Import banner, held 5 s after finishing. S
 - [x] **WIN-07** The grid, counts, boards and tags refresh after any import (`onFilesImported`). T
-- [ ] **WIN-08** `openFileDialog`: files and folders, several at once, same filter. H
+- [x] **WIN-08** `openFileDialog`: files and folders, several at once, same filter. H Tried by hand in Muse Preview, 31 December 2026.
 
 ## 11. Sidebar (`R/sidebar/Sidebar.tsx`)
 
@@ -156,9 +156,9 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - [x] **SID-02** All, Untagged and Trash with counts; selected and hover looks. S
 - [x] **SID-03** Boards: nesting, arrows, indent, counts, + opens the board dialog. S
 - [x] **SID-04** Tags: list, counts, selecting. S
-- [ ] **SID-05** Collapsing sections is remembered; rows cascade in when opened. S H (`folding`: remembered after the window closes. Still to look at: the cascade.)
+- [x] **SID-05** Collapsing sections is remembered; rows cascade in when opened. S H (`folding`: remembered after the window closes.) Tried by hand in Muse Preview, 31 December 2026.
 - [x] **SID-06** Right-click a board: Rename, Delete. Inline rename: Enter or clicking away saves, Esc cancels. H
-- [ ] **SID-07** Drag boards to reorder among siblings, with rows sliding over 200 ms. H
+- [ ] **SID-07** Drag boards to reorder among siblings, with rows sliding over 200 ms. H Said to work on 31 December 2026, but no change of order was in the preview's library afterwards, so still to be seen.
 - [x] **SID-08** Drop a card on a board to move it, or the whole selection. H
 - [x] **SID-09** Right-click Trash: Restore All, Empty Trash. H
 - [x] **SID-10** Drag the edge to resize, 180–480, default 240, remembered. H
@@ -171,7 +171,7 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - [x] **GRD-03** Video cards show the poster and length. S
 - [x] **GRD-04** Click opens; ⌘-click selects; holding ⌘ shows empty circles; Esc clears. H
 - [x] **GRD-05** Right-click menu for one or many: Add Tag with suggestions and create, Move to Folder, Re-analyze, Move to Trash; in the Trash, Restore and Delete permanently. S H
-- [ ] **GRD-06** Dragging a card out gives files; dragging a selected card takes the selection. H
+- [x] **GRD-06** Dragging a card out gives files; dragging a selected card takes the selection. H Tried by hand in Muse Preview, 31 December 2026.
 - [x] **GRD-07** Search: Enter runs it, clearing reloads, with the same searching and no-result states. S H
 - [x] **GRD-08** Headings, counts and empty states for every view. S
 - [x] **GRD-09** Stays smooth at 10,000 items, better than 1.6.0's 52 fps. H (`package/scroll.mjs`, on screen at 60 Hz, 31 December 2026: 60 fps and never a late frame or a blank card, at 2,000 and 8,000 points a second. 1.6.0 gave 28–31 and 24–27 with the same library, a copy of a real one, and 54 with the plainer one it was first measured with.)
@@ -181,8 +181,8 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 
 - [x] **FOC-01** Opens from the card and closes back to it in 350 ms on the same curve. H (`playing-on` part of the way; tried in Muse Preview, 31 December 2026)
 - [x] **FOC-02** Back, Esc, ← and → through the grid, stopping at the ends. H
-- [ ] **FOC-03** Zoom 1–5 by slider or wheel; drag pans when zoomed, drags the file out when not. H
-- [ ] **FOC-04** ⌘C copies, "Copied to clipboard" for 2 s. H
+- [x] **FOC-03** Zoom 1–5 by slider or wheel; drag pans when zoomed, drags the file out when not. H Tried by hand in Muse Preview, 31 December 2026.
+- [x] **FOC-04** ⌘C copies, "Copied to clipboard" for 2 s. H Tried by hand in Muse Preview, 31 December 2026.
 - [x] **FOC-05** Video: muted, playing, looping, with play, scrub, time, volume and full-screen controls. S H (full screen and sound tried in Muse Preview, 31 December 2026)
 - [x] **FOC-06** Animated GIF and WebP play. H
 - [x] **FOC-07** Details: colours, title, alt text, tags with 8 suggestions, facts, Trash, Restore, Delete. S H (`details`, `more-details`, `trashing`, `many-tags`)
@@ -218,7 +218,7 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - [x] **PKG-01** `Muse-Installer-<version>-arm64.pkg`, bundle ID `com.electron.muse`, signed, notarized, stapled. H (2.0.0-dev accepted by Apple on 31 December 2026)
 - [x] **PKG-02** Contains Ollama's whole folder, ffmpeg and the extension; the build fails if one is missing or the extension has no key. T (`package/mac.mjs`, `package/check.mjs`)
 - [x] **PKG-03** Local-network permission text and Bonjour service are declared. T (`package/check.mjs`)
-- [ ] **PKG-04** 1.6.0's own updater offers it, installs it and opens it with the library, settings and pairing intact. H
+- [ ] **PKG-04** 1.6.0's own updater offers it, installs it and opens it with the library, settings and pairing intact. H Rehearsed on 31 December 2026 on a copy of the real library (162 pictures), without its pairing: opened twice, every row and file the same afterwards, but for 2.0's own `native_opened`, and the copy made first the same as the original.
 - [x] **PKG-05** Launch time, memory, scrolling and size measured against 1.6.0. H (`package/measure.mjs` and `package/scroll.mjs`, with the screen unlocked.) Middle of three on this Mac with a library of 162: window after 254 ms (1.6.0: 426), pictures after 403 ms (613), 188 MB of memory (403), 583 MB on disk (897), installer 194 MB (319). With 10,000, after scrolling: 566–580 MB (1.6.0: 1,021 to 1,901). Scrolling is under GRD-09.
 
 ## Better than 1.6.0 on purpose
