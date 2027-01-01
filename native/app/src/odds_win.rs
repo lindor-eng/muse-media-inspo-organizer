@@ -202,12 +202,8 @@ pub fn in_order(a: &str, b: &str) -> Ordering {
 
 // MARK: - The app and its window
 
-/// Before anything is drawn: menus are dark, as the window always is, and GPUI has a window Windows
-/// can paint a menu bar on. Its usual kind shows only what GPUI draws, and the desktop through the
-/// rest.
+/// Before anything is drawn: menus are dark, as the window always is.
 pub fn prepare() {
-    // SAFETY: Windows lets this be done at any time.
-    unsafe { std::env::set_var("GPUI_DISABLE_DIRECT_COMPOSITION", "true") };
     // SAFETY: this has been what number 135 does since Windows 10 1903, and it takes one number.
     unsafe {
         let Ok(theme) = LoadLibraryExW(w!("uxtheme.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32)

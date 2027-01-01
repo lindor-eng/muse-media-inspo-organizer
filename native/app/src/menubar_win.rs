@@ -1,6 +1,6 @@
 //! The menu bar. GPUI keeps the menus but draws no bar for them on Windows, so this is Windows'
 //! own, which brings the Alt key, the arrow keys and screen readers with it, painted to go with
-//! the window.
+//! the window. Our copy of GPUI for Windows leaves it somewhere to be drawn.
 
 use std::cell::{Cell, RefCell};
 
@@ -20,14 +20,15 @@ use windows::Win32::UI::HiDpi::{GetDpiForWindow, SystemParametersInfoForDpi};
 use windows::Win32::UI::Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_F10, VK_MENU};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreateMenu, CreatePopupMenu, EnableMenuItem, GWL_STYLE, GetClientRect, GetMenu,
-    GetMenuBarInfo, GetMenuItemCount, GetMenuItemID, GetMenuStringW, GetWindowLongPtrW,
-    GetWindowRect, HMENU, MENUBARINFO, MF_BYCOMMAND, MF_BYPOSITION, MF_CHECKED, MF_ENABLED,
-    MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, NONCLIENTMETRICSW, OBJID_MENU, PostMessageW,
-    SC_KEYMENU, SPI_GETHIGHCONTRAST, SPI_GETNONCLIENTMETRICS, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
-    SetMenu, SystemParametersInfoW, WM_COMMAND, WM_INITMENUPOPUP, WM_KEYDOWN, WM_KEYUP,
-    WM_LBUTTONDOWN, WM_NCACTIVATE, WM_NCDESTROY, WM_NCPAINT, WM_RBUTTONDOWN, WM_SETTINGCHANGE,
-    WM_STYLECHANGED, WM_SYSCOMMAND, WM_SYSKEYDOWN, WM_SYSKEYUP, WS_CAPTION,
+    AppendMenuW, CreateMenu, CreatePopupMenu, EnableMenuItem, GCLP_HBRBACKGROUND, GWL_STYLE,
+    GetClientRect, GetMenu, GetMenuBarInfo, GetMenuItemCount, GetMenuItemID, GetMenuStringW,
+    GetWindowLongPtrW, GetWindowRect, HMENU, MENUBARINFO, MF_BYCOMMAND, MF_BYPOSITION, MF_CHECKED,
+    MF_ENABLED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, NONCLIENTMETRICSW, OBJID_MENU,
+    PostMessageW, SC_KEYMENU, SPI_GETHIGHCONTRAST, SPI_GETNONCLIENTMETRICS,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetClassLongPtrW, SetMenu, SystemParametersInfoW,
+    WM_COMMAND, WM_INITMENUPOPUP, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_NCACTIVATE,
+    WM_NCDESTROY, WM_NCPAINT, WM_RBUTTONDOWN, WM_SETTINGCHANGE, WM_STYLECHANGED, WM_SYSCOMMAND,
+    WM_SYSKEYDOWN, WM_SYSKEYUP, WS_CAPTION,
 };
 use windows::core::{BOOL, HSTRING, PCWSTR, Result};
 
@@ -158,6 +159,12 @@ pub fn add(window: &Window, cx: &mut App) {
                 log::error!("the menus can't be heard");
                 return;
             }
+        }
+        // What shows at the edges for a moment as the window grows.
+        // SAFETY: the brush is the window class's from here on.
+        unsafe {
+            let brush = CreateSolidBrush(colour(GRAY_950));
+            SetClassLongPtrW(window, GCLP_HBRBACKGROUND, brush.0 as isize);
         }
         darken(window);
         arrange(window);

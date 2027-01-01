@@ -11,6 +11,7 @@ publish = false
 
 [patch.crates-io]
 gpui_platform_apple = { path = "vendor/gpui_platform_apple" }
+gpui_platform_windows = { path = "vendor/gpui_platform_windows" }
 gpui_renderer_d3d11 = { path = "vendor/gpui_renderer_d3d11" }
 
 # Everyday optimised builds link quickly; `--profile dist` is what ships.

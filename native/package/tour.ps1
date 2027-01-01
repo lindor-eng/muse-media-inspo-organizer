@@ -52,8 +52,8 @@ $muse = Start-Process "$home_/Muse.exe" -PassThru -RedirectStandardError "$out/l
 Wait-Until "a library" { Test-Path "$data/library/library.db" }
 Start-Sleep 5
 Save-Screen "1-first"
-# The two buttons of the AI's setup: download, and not now.
-Press "{TAB}"; Press "{TAB}"; Press "{ENTER}"
+# "Skip for now", on GitHub's 1024 by 768 screen.
+Click 511 504
 Save-Screen "2-without-ai"
 
 # What the browser extension does, with the address Chrome gives it.
