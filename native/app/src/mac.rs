@@ -541,6 +541,11 @@ pub fn app_name() -> Option<String> {
     Some(name).filter(|name| !name.is_empty() && !name.contains(['/', '.']))
 }
 
+/// The contents of a window `outside` big, in the middle of the screen.
+pub fn place(outside: Size<Pixels>, cx: &App) -> Bounds<Pixels> {
+    Bounds::centered(None, within(outside), cx)
+}
+
 /// How big a window's contents are when the whole window is `outside`.
 pub fn within(outside: Size<Pixels>) -> Size<Pixels> {
     let mtm = MainThreadMarker::new().expect("the main thread");

@@ -579,7 +579,7 @@ impl Sidebar {
     fn help_card(&self, shown: f32) -> AnyElement {
         let key = |text: &'static str| {
             div()
-                .font_family("Menlo")
+                .font_family(crate::theme::MONO)
                 .text_size(r(11.))
                 .line_height(r(15.))
                 .px(r(6.))

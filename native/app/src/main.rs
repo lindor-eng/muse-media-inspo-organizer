@@ -20,6 +20,8 @@ mod extension;
 mod focus;
 mod grid;
 mod input;
+#[cfg(windows)]
+mod menubar_win;
 mod menus;
 mod models;
 mod moving;
@@ -57,8 +59,8 @@ use anyhow::{Context as _, Result, bail};
 use futures::StreamExt as _;
 use futures::channel::mpsc;
 use gpui::{
-    AnyWindowHandle, App, Bounds, Global, TitlebarOptions, WindowBounds, WindowHandle,
-    WindowOptions, prelude::*, px, size,
+    AnyWindowHandle, App, Global, TitlebarOptions, WindowBounds, WindowHandle, WindowOptions,
+    prelude::*, px, size,
 };
 use muse_core::{Event, Muse, Setup};
 
@@ -231,7 +233,7 @@ fn open_window(cx: &mut App) {
     cx.global_mut::<Open>().opening = true;
     // `show` is for what only the screen puts together, such as a video under its controls.
     let shown = !driven() || env::var_os("MUSE_DRIVE").is_some_and(|how| how == "show");
-    let bounds = Bounds::centered(None, platform::within(size(px(1400.), px(900.))), cx);
+    let bounds = platform::place(size(px(1400.), px(900.)), cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         window_min_size: Some(platform::within(size(px(900.), px(600.)))),
@@ -245,6 +247,8 @@ fn open_window(cx: &mut App) {
     };
     let window = cx.open_window(options, |window, cx| {
         let store = cx.new(|cx| Store::new(muse, user_data, cx));
+        #[cfg(windows)]
+        menubar_win::add(window, cx);
         cx.new(|cx| Shell::new(store, window, cx))
     });
     cx.spawn(async move |cx| {

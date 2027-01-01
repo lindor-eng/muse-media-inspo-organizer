@@ -5,7 +5,7 @@ use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 
 use futures::channel::oneshot;
-use gpui::{App, Pixels, Size, px, size};
+use gpui::{App, Bounds, Pixels, Size, point, px, size};
 use muse_core::extension::{BROWSERS, Browser};
 use windows::Win32::Foundation::{FILETIME, HWND, RECT, SYSTEMTIME};
 use windows::Win32::Globalization::{
@@ -21,10 +21,12 @@ use windows::Win32::System::Registry::{
 };
 use windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
 use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
+use windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForSystem};
 use windows::Win32::UI::Shell::{ASSOCF_IS_PROTOCOL, ASSOCSTR_EXECUTABLE, AssocQueryStringW};
 use windows::Win32::UI::WindowsAndMessaging::{
-    AdjustWindowRectEx, FLASHW_ALL, FLASHW_TIMERNOFG, FLASHWINFO, FlashWindowEx,
-    MB_ICONINFORMATION, MB_OK, MessageBoxW, SetCursor, WINDOW_EX_STYLE, WS_OVERLAPPEDWINDOW,
+    FLASHW_ALL, FLASHW_TIMERNOFG, FLASHWINFO, FlashWindowEx, MB_ICONINFORMATION, MB_OK,
+    MessageBoxW, SPI_GETWORKAREA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetCursor,
+    SystemParametersInfoW, USER_DEFAULT_SCREEN_DPI, WINDOW_EX_STYLE, WS_OVERLAPPEDWINDOW,
 };
 use windows::core::{HSTRING, PCSTR, PCWSTR, PWSTR, w};
 
@@ -193,7 +195,7 @@ pub fn in_order(a: &str, b: &str) -> Ordering {
 
 // MARK: - The app and its window
 
-/// Before anything is drawn: menus are dark when Windows is, as browsers have them.
+/// Before anything is drawn: menus are dark, as the window always is.
 pub fn prepare() {
     // SAFETY: this has been what number 135 does since Windows 10 1903, and it takes one number.
     unsafe {
@@ -202,9 +204,9 @@ pub fn prepare() {
             return;
         };
         if let Some(prefer) = GetProcAddress(theme, PCSTR(135 as *const u8)) {
-            const ALLOW_DARK: i32 = 1;
+            const FORCE_DARK: i32 = 2;
             let prefer: extern "system" fn(i32) -> i32 = std::mem::transmute(prefer);
-            prefer(ALLOW_DARK);
+            prefer(FORCE_DARK);
         }
     }
 }
@@ -213,15 +215,56 @@ pub fn app_name() -> Option<String> {
     Some("Muse".into())
 }
 
-/// How big a window's contents are when the whole window is `outside`.
+/// How big a window's contents are when the whole window is `outside`. The menu bar is one of them,
+/// as it's GPUI that works out the frame, before there is one.
 pub fn within(outside: Size<Pixels>) -> Size<Pixels> {
     let mut frame = RECT::default();
-    // SAFETY: a place for the answer.
-    unsafe { AdjustWindowRectEx(&mut frame, WS_OVERLAPPEDWINDOW, false, WINDOW_EX_STYLE(0)).ok() };
+    // SAFETY: a place for the answer, in GPUI's points: what 96 to the inch has for pixels.
+    unsafe {
+        AdjustWindowRectExForDpi(
+            &mut frame,
+            WS_OVERLAPPEDWINDOW,
+            false,
+            WINDOW_EX_STYLE(0),
+            USER_DEFAULT_SCREEN_DPI,
+        )
+        .ok()
+    };
     size(
         outside.width - px((frame.right - frame.left) as f32),
         outside.height - px((frame.bottom - frame.top) as f32),
     )
+}
+
+/// The contents of a window `outside` big, in the middle of the main screen. One that's too big for
+/// the screen is as big as fits, or its title bar would be off the top.
+pub fn place(outside: Size<Pixels>, _: &App) -> Bounds<Pixels> {
+    let mut room = RECT::default();
+    // SAFETY: a place for the answer. It leaves the taskbar out.
+    let scale = unsafe {
+        SystemParametersInfoW(
+            SPI_GETWORKAREA,
+            0,
+            Some((&raw mut room).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+        .ok();
+        GetDpiForSystem() as f32 / USER_DEFAULT_SCREEN_DPI as f32
+    };
+    let points = |pixels: i32| px(pixels as f32 / scale);
+    fitted(
+        outside,
+        Bounds::from_corners(
+            point(points(room.left), points(room.top)),
+            point(points(room.right), points(room.bottom)),
+        ),
+    )
+}
+
+fn fitted(outside: Size<Pixels>, room: Bounds<Pixels>) -> Bounds<Pixels> {
+    let inside = within(outside.min(&room.size));
+    // GPUI puts half of the frame's height above the contents and half below.
+    Bounds::centered_at(room.center(), inside)
 }
 
 pub fn show_about() {
@@ -470,6 +513,17 @@ mod tests {
         ] {
             assert_eq!(browser_name(Path::new(path)), name);
         }
+    }
+
+    #[test]
+    fn a_window_fits_the_screen() {
+        let small = Bounds::new(point(px(0.), px(40.)), size(px(1024.), px(720.)));
+        let inside = fitted(size(px(1400.), px(900.)), small);
+        assert_eq!(inside.size, within(small.size));
+        assert_eq!(inside.center(), small.center());
+        let big = Bounds::new(point(px(0.), px(0.)), size(px(2560.), px(1400.)));
+        let whole = size(px(1400.), px(900.));
+        assert_eq!(fitted(whole, big).size, within(whole));
     }
 
     #[test]

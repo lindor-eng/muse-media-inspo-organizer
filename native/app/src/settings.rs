@@ -720,7 +720,7 @@ impl Settings {
         let path = store.muse.library().to_path_buf();
         let both = store.sync.enabled && store.sync.paired;
         let place = note(short(&path.to_string_lossy()))
-            .font_family("Menlo")
+            .font_family(crate::theme::MONO)
             .into_any_element();
         let finder = button(SHOW_IN, Tone::Plain, false, window, cx).press(move |_, cx| {
             if !crate::driven() {
@@ -1130,7 +1130,7 @@ impl Settings {
             let lines = lines.iter().enumerate().map(|(n, (what, keys, then))| {
                 let keys = keys.iter().map(|key| {
                     div()
-                        .font_family("Menlo")
+                        .font_family(crate::theme::MONO)
                         .text_size(r(11.))
                         .line_height(r(16.5))
                         .px(r(6.))

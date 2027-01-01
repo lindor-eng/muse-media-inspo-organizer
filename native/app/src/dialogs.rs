@@ -274,7 +274,7 @@ pub fn trouble(color: u32, why: impl Into<SharedString>, detail: Option<&str>) -
             div()
                 .mt(r(8.))
                 .xs()
-                .font_family("Menlo")
+                .font_family(crate::theme::MONO)
                 .text_color(c(GRAY_600))
                 .child(detail.to_string())
         }));

@@ -445,3 +445,6 @@ pub fn to_srgb(color: [u8; 3]) -> [u8; 3] {
 
 /// The key most shortcuts are with, as it's shown.
 pub const CONTROL: &str = if cfg!(windows) { "Ctrl" } else { "⌘" };
+
+/// For codes and paths, as the system writes them.
+pub const MONO: &str = if cfg!(windows) { "Consolas" } else { "Menlo" };
