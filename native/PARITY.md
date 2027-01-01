@@ -215,7 +215,7 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 
 ## 16. Package
 
-- [x] **PKG-01** `Muse-Installer-<version>-arm64.pkg`, bundle ID `com.electron.muse`, signed, notarized, stapled. H (2.0.0-dev accepted by Apple on 31 December 2026)
+- [x] **PKG-01** `Muse-Installer-<version>-arm64.pkg`, bundle ID `com.electron.muse`, signed, notarized, stapled. H (2.0.0 accepted by Apple on 31 December 2026)
 - [x] **PKG-02** Contains Ollama's whole folder, ffmpeg and the extension; the build fails if one is missing or the extension has no key. T (`package/mac.mjs`, `package/check.mjs`)
 - [x] **PKG-03** Local-network permission text and Bonjour service are declared. T (`package/check.mjs`)
 - [ ] **PKG-04** 1.6.0's own updater offers it, installs it and opens it with the library, settings and pairing intact. H Rehearsed on 31 December 2026 on a copy of the real library (162 pictures), without its pairing: opened twice, every row and file the same afterwards, but for 2.0's own `native_opened`, and the copy made first the same as the original.
