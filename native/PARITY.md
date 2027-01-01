@@ -128,13 +128,13 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - [x] **SYN-01** Change log, triggers, version clock, first-time backfill and device identity match. C
 - [x] **SYN-02** Request signing, replay and clock checks, sealed replies and file streams match byte for byte in both directions. T
 - [x] **SYN-03** Pairing: six-digit code, Allow, Codes Match, refusal, two-minute expiry, busy and failure messages. `pairWith`, `confirmPair`, `cancelPair`, `respondToPair`. T
-- [ ] **SYN-04** Found through Bonjour `_muse-sync._tcp` with the same details, so 1.6.0 and 2.0 see each other. `parity/sync.mjs bonjour` does this on one Mac, through 1.6.0's own Bonjour code; two real ones are still to be tried. H Left out by choice on 31 December 2026: if it goes wrong it gets looked at then.
+- [x] **SYN-04** Found through Bonjour `_muse-sync._tcp` with the same details, so 1.6.0 and 2.0 see each other. `parity/sync.mjs bonjour` does this on one Mac, through 1.6.0's own Bonjour code. H Seen in the real 2.0.0 on 31 December 2026: it found and connected to the other Mac, and took its changes.
 - [x] **SYN-05** Pull, files first, 50 rows a page, three downloads at once, damaged files refused. T
 - [x] **SYN-06** Conflicts, ties, duplicates merged, deletions, boards that would contain themselves. T
 - [~] **SYN-07** Nudges, the 60 s check, waking, network changes, quiet retries at 5, 15 and 30 s. T (`parity/sync.mjs peers` for the retries and the 60 s check; `parity/pairing.mjs` for waking, and for one that goes without a word and comes back. A network change does the same as waking, but is still to be seen.)
 - [x] **SYN-08** `getSyncState`, `onSyncState`, `onSyncSummary`: countdown and toast totals. T
 - [x] **SYN-09** `setSyncEnabled`, `setSyncName`, `syncNow`, `leaveSync`; `sync.json` in the same format. T
-- [ ] **SYN-10** A Mac paired under 1.6.0 stays paired: the key sealed by Electron's safeStorage is readable. A unit test opens one Electron sealed, with its stand-in for the keychain; the real keychain waits for a signed app. H
+- [x] **SYN-10** A Mac paired under 1.6.0 stays paired: the key sealed by Electron's safeStorage is readable. A unit test opens one Electron sealed, with its stand-in for the keychain. H Seen in the real 2.0.0 on 31 December 2026: still paired after the upgrade, with the real keychain item, and macOS asked nothing.
 - [x] **SYN-11** The grid refreshes at most every 3 s during a sync and once at the end. T
 - [x] **SYN-12** `verify-sync` passes with Rust on both sides, and with 1.6.0 on one side. T
 - [ ] **SYN-13** A pairing request bounces the Dock icon until Muse is opened. H
@@ -158,7 +158,7 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - [x] **SID-04** Tags: list, counts, selecting. S
 - [x] **SID-05** Collapsing sections is remembered; rows cascade in when opened. S H (`folding`: remembered after the window closes.) Tried by hand in Muse Preview, 31 December 2026.
 - [x] **SID-06** Right-click a board: Rename, Delete. Inline rename: Enter or clicking away saves, Esc cancels. H
-- [ ] **SID-07** Drag boards to reorder among siblings, with rows sliding over 200 ms. H Said to work on 31 December 2026, but no change of order was in the preview's library afterwards, so still to be seen.
+- [x] **SID-07** Drag boards to reorder among siblings, with rows sliding over 200 ms. H Seen in the real 2.0.0 on 31 December 2026: the two boards changed places, and it was kept.
 - [x] **SID-08** Drop a card on a board to move it, or the whole selection. H
 - [x] **SID-09** Right-click Trash: Restore All, Empty Trash. H
 - [x] **SID-10** Drag the edge to resize, 180–480, default 240, remembered. H
@@ -218,7 +218,7 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - [x] **PKG-01** `Muse-Installer-<version>-arm64.pkg`, bundle ID `com.electron.muse`, signed, notarized, stapled. H (2.0.0 accepted by Apple on 31 December 2026)
 - [x] **PKG-02** Contains Ollama's whole folder, ffmpeg and the extension; the build fails if one is missing or the extension has no key. T (`package/mac.mjs`, `package/check.mjs`)
 - [x] **PKG-03** Local-network permission text and Bonjour service are declared. T (`package/check.mjs`)
-- [ ] **PKG-04** 1.6.0's own updater offers it, installs it and opens it with the library, settings and pairing intact. H Rehearsed on 31 December 2026 on a copy of the real library (162 pictures), without its pairing: opened twice, every row and file the same afterwards, but for 2.0's own `native_opened`, and the copy made first the same as the original.
+- [ ] **PKG-04** 1.6.0's own updater offers it, installs it and opens it with the library, settings and pairing intact. H Rehearsed on 31 December 2026 on a copy of the real library (162 pictures), without its pairing: opened twice, every row and file the same afterwards, but for 2.0's own `native_opened`, and the copy made first the same as the original. Then installed over the real 1.6.0 from the installer: every picture, tag, setting and the pairing kept. Still to be seen: 1.6.0's own updater doing it.
 - [x] **PKG-05** Launch time, memory, scrolling and size measured against 1.6.0. H (`package/measure.mjs` and `package/scroll.mjs`, with the screen unlocked.) Middle of three on this Mac with a library of 162: window after 254 ms (1.6.0: 426), pictures after 403 ms (613), 188 MB of memory (403), 583 MB on disk (897), installer 194 MB (319). With 10,000, after scrolling: 566–580 MB (1.6.0: 1,021 to 1,901). Scrolling is under GRD-09.
 
 ## Better than 1.6.0 on purpose
