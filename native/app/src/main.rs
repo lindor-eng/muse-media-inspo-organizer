@@ -350,6 +350,16 @@ fn main() {
         eprintln!("Muse can't start: {e:#}");
         process::exit(2);
     });
+    // A copy told where to keep its library is beside the installed one on purpose.
+    #[cfg(windows)]
+    let mut opened = None;
+    #[cfg(windows)]
+    if setup.packaged && env::var_os("MUSE_USER_DATA_DIR").is_none() {
+        opened = platform::only_one();
+        if opened.is_none() {
+            return;
+        }
+    }
     let told = told_to_stop();
     platform::prepare();
     let app = gpui_platform::application().with_assets(assets::Assets);
@@ -358,6 +368,15 @@ fn main() {
         if let Err(e) = start(setup, told, cx) {
             log::error!("Muse can't start: {e:#}");
             cx.quit();
+        }
+        #[cfg(windows)]
+        if let Some(mut opened) = opened {
+            cx.spawn(async move |_| {
+                while opened.next().await.is_some() {
+                    platform::come_forward();
+                }
+            })
+            .detach();
         }
     });
 }

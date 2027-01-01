@@ -4,10 +4,13 @@ use std::cell::Cell;
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 
+use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use futures::channel::oneshot;
 use gpui::{App, Bounds, Pixels, Size, point, px, size};
 use muse_core::extension::{BROWSERS, Browser};
-use windows::Win32::Foundation::{FILETIME, HWND, RECT, SYSTEMTIME};
+use windows::Win32::Foundation::{
+    ERROR_ALREADY_EXISTS, FILETIME, GetLastError, HANDLE, HWND, RECT, SYSTEMTIME, WAIT_OBJECT_0,
+};
 use windows::Win32::Globalization::{
     COMPARE_STRING_FLAGS, CompareStringEx, DATE_SHORTDATE, ENUM_DATE_FORMATS_FLAGS,
     GetDateFormatEx, GetLocaleInfoEx, GetTimeFormatEx, GetUserPreferredUILanguages,
@@ -20,12 +23,16 @@ use windows::Win32::System::Registry::{
     HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW,
 };
 use windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
+use windows::Win32::System::Threading::{
+    CreateEventW, CreateMutexW, INFINITE, SetEvent, WaitForSingleObject,
+};
 use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
 use windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForSystem};
 use windows::Win32::UI::Shell::{ASSOCF_IS_PROTOCOL, ASSOCSTR_EXECUTABLE, AssocQueryStringW};
 use windows::Win32::UI::WindowsAndMessaging::{
-    FLASHW_ALL, FLASHW_TIMERNOFG, FLASHWINFO, FlashWindowEx, MB_ICONINFORMATION, MB_OK,
-    MessageBoxW, SPI_GETWORKAREA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetCursor,
+    ASFW_ANY, AllowSetForegroundWindow, FLASHW_ALL, FLASHW_TIMERNOFG, FLASHWINFO, FlashWindowEx,
+    IsIconic, MB_ICONINFORMATION, MB_OK, MessageBoxW, SPI_GETWORKAREA, SW_RESTORE,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetCursor, SetForegroundWindow, ShowWindow,
     SystemParametersInfoW, USER_DEFAULT_SCREEN_DPI, WINDOW_EX_STYLE, WS_OVERLAPPEDWINDOW,
 };
 use windows::core::{HSTRING, PCSTR, PCWSTR, PWSTR, w};
@@ -195,8 +202,12 @@ pub fn in_order(a: &str, b: &str) -> Ordering {
 
 // MARK: - The app and its window
 
-/// Before anything is drawn: menus are dark, as the window always is.
+/// Before anything is drawn: menus are dark, as the window always is, and GPUI has a window Windows
+/// can paint a menu bar on. Its usual kind shows only what GPUI draws, and the desktop through the
+/// rest.
 pub fn prepare() {
+    // SAFETY: Windows lets this be done at any time.
+    unsafe { std::env::set_var("GPUI_DISABLE_DIRECT_COMPOSITION", "true") };
     // SAFETY: this has been what number 135 does since Windows 10 1903, and it takes one number.
     unsafe {
         let Ok(theme) = LoadLibraryExW(w!("uxtheme.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32)
@@ -208,6 +219,49 @@ pub fn prepare() {
             let prefer: extern "system" fn(i32) -> i32 = std::mem::transmute(prefer);
             prefer(FORCE_DARK);
         }
+    }
+}
+
+/// Hears each time Muse is opened while it's already running, as Windows would otherwise start
+/// another. `None` if this is that other one: the first has been told to come forward. The installer
+/// waits for the same name to go (`package/muse.iss`).
+pub fn only_one() -> Option<UnboundedReceiver<()>> {
+    let (say, told) = unbounded();
+    // SAFETY: names for everything to share, which Windows lets go of when Muse ends.
+    unsafe {
+        let running = CreateMutexW(None, false, w!("MuseIsRunning"));
+        let first = GetLastError() != ERROR_ALREADY_EXISTS;
+        let Ok(opened) = CreateEventW(None, false, false, w!("MuseWasOpened")) else {
+            return Some(told);
+        };
+        if !first {
+            // The one someone is using may bring another forward, and that's this one.
+            AllowSetForegroundWindow(ASFW_ANY).ok();
+            SetEvent(opened).ok();
+            return None;
+        }
+        // Kept for as long as Muse runs.
+        std::mem::forget(running);
+        let opened = opened.0 as usize;
+        std::thread::spawn(move || {
+            while WaitForSingleObject(HANDLE(opened as *mut _), INFINITE) == WAIT_OBJECT_0 {
+                if say.unbounded_send(()).is_err() {
+                    break;
+                }
+            }
+        });
+    }
+    Some(told)
+}
+
+pub fn come_forward() {
+    let window = WINDOW.get();
+    // SAFETY: a window that has gone is refused.
+    unsafe {
+        if IsIconic(window).as_bool() {
+            _ = ShowWindow(window, SW_RESTORE);
+        }
+        _ = SetForegroundWindow(window);
     }
 }
 

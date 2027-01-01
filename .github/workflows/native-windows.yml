@@ -34,53 +34,22 @@ jobs:
           key: windows-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('native/Cargo.lock', 'native/.cargo/config.toml') }}
       - run: cargo build --release --locked
       - run: cargo test --release --locked
-      - name: Open Muse and take a picture of it
-        timeout-minutes: 3
-        run: |
-          $out = New-Item -ItemType Directory "$env:RUNNER_TEMP/muse-seen"
-          $env:MUSE_USER_DATA_DIR = "$env:RUNNER_TEMP/muse-data"
-          $env:MUSE_RELEASES = "http://127.0.0.1:1"
-          $muse = Start-Process target/release/muse.exe -PassThru -RedirectStandardError "$out/log.txt"
-          Start-Sleep 12
-          Add-Type -AssemblyName System.Drawing, System.Windows.Forms
-          function Save-Screen($name) {
-            $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-            $picture = [System.Drawing.Bitmap]::new($screen.Width, $screen.Height)
-            [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen($screen.Location, [System.Drawing.Point]::Empty, $screen.Size)
-            $picture.Save("$out/$name.png")
-          }
-          Save-Screen window
-          # Alt goes to the menu bar, and the arrows from there.
-          foreach ($keys in "%", "{RIGHT}", "{DOWN}") {
-            [System.Windows.Forms.SendKeys]::SendWait($keys)
-            Start-Sleep -Milliseconds 400
-          }
-          Save-Screen menu
-          [System.Windows.Forms.SendKeys]::SendWait("{ESC}{ESC}{ESC}")
-          [System.Windows.Forms.SendKeys]::SendWait("{F11}")
-          Start-Sleep 2
-          Save-Screen full-screen
-          [System.Windows.Forms.SendKeys]::SendWait("{F11}")
-          Start-Sleep 2
-          # About Muse, by its letters.
-          [System.Windows.Forms.SendKeys]::SendWait("%h")
-          Start-Sleep -Milliseconds 400
-          [System.Windows.Forms.SendKeys]::SendWait("a")
-          Start-Sleep 1
-          Save-Screen about
-          [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
-          Get-Content "$out/log.txt"
-          if ($muse.HasExited) { throw "Muse stopped by itself, with $($muse.ExitCode)" }
-          if (-not (Test-Path "$env:MUSE_USER_DATA_DIR/library/library.db")) { throw "Muse made no library" }
-          $null = $muse.CloseMainWindow()
-          Start-Sleep 2
-          if (-not $muse.HasExited) { $muse.Kill() }
+      - run: node package/windows.mjs --quick
+      - name: Install Muse and look around
+        timeout-minutes: 8
+        run: ./package/tour.ps1 "$env:RUNNER_TEMP/muse-seen"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: muse-seen-windows
           path: ${{ runner.temp }}/muse-seen
           retention-days: 14
+      - uses: actions/upload-artifact@v7
+        with:
+          name: muse-installer-windows
+          path: native/target/package/Muse-Installer-*.exe
+          compression-level: 0
+          retention-days: 30
       - name: Gather the test app
         run: |
           $app = New-Item -ItemType Directory "$env:RUNNER_TEMP/muse-test"

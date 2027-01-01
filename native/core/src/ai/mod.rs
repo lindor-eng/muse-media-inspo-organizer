@@ -4,6 +4,7 @@
 mod captions;
 pub mod embeddings;
 pub mod engine;
+pub mod fetch;
 pub mod ollama;
 pub mod prompt_color;
 pub mod search;

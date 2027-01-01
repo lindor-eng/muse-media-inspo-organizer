@@ -17,18 +17,53 @@ use crate::theme::*;
 /// About what a picture takes, to say how long a library will.
 const SECONDS_EACH: f64 = 7.;
 
-/// Which model is being downloaded, and how far it has got.
-#[derive(Clone, Default)]
+/// What's being downloaded, and how far it has got.
+#[derive(Clone)]
 struct Pulling {
-    embedding: bool,
+    what: &'static str,
     pull: Option<Pull>,
+}
+
+const ENGINE: &str = "AI engine";
+const VISION: &str = "vision model";
+const EMBEDDING: &str = "embedding model";
+
+impl Default for Pulling {
+    fn default() -> Self {
+        Self {
+            what: if cfg!(windows) { ENGINE } else { VISION },
+            pull: None,
+        }
+    }
+}
+
+/// What the AI still needs.
+enum Lacks {
+    Nothing,
+    Models,
+    /// And the models, unless they're there from before.
+    Engine(u64),
+}
+
+/// Has the engine running, if there is one.
+fn look(muse: &Muse) -> Result<Lacks, Failure> {
+    if let Some(size) = muse.engine_to_fetch() {
+        return Ok(Lacks::Engine(size));
+    }
+    muse.start_engine()?;
+    Ok(if has_both(muse) {
+        Lacks::Nothing
+    } else {
+        Lacks::Models
+    })
 }
 
 enum Setup {
     Checking,
     Ready,
     Down(Failure),
-    Needed,
+    /// The engine as well, if there's a size.
+    Needed(Option<u64>),
     Downloading(Pulling),
     Done,
 }
@@ -52,14 +87,23 @@ pub struct Models {
     updating: Task<()>,
 }
 
-/// Downloads whichever model isn't there.
+/// Downloads the engine if it isn't there, and then whichever model isn't.
 fn pull_missing(muse: &Muse, say: &mut dyn FnMut(Pulling)) -> anyhow::Result<()> {
-    for model in [VISION_MODEL, EMBED_MODEL] {
-        let embedding = model == EMBED_MODEL;
+    if muse.engine_to_fetch().is_some() {
+        muse.fetch_engine(&mut |pull| {
+            say(Pulling {
+                what: ENGINE,
+                pull: Some(pull),
+            })
+        })?;
+        muse.start_engine()
+            .map_err(|why| anyhow::anyhow!("{}", why.reason))?;
+    }
+    for (model, what) in [(VISION_MODEL, VISION), (EMBED_MODEL, EMBEDDING)] {
         if !muse.ollama().has_model(model) {
             muse.ollama().pull(model, |pull| {
                 say(Pulling {
-                    embedding,
+                    what,
                     pull: Some(pull),
                 })
             })?;
@@ -128,15 +172,14 @@ impl Models {
 
     fn check(&mut self, cx: &mut Context<Self>) {
         self.setup = Setup::Checking;
-        let (_, checked) = away::<(), _>(&self.muse(cx), cx, |muse, _| {
-            muse.start_engine().map(|()| has_both(muse))
-        });
+        let (_, checked) = away::<(), _>(&self.muse(cx), cx, |muse, _| look(muse));
         self.setting_up = cx.spawn(async move |this, cx| {
             let checked = checked.await;
             this.update(cx, |this, cx| {
                 this.setup = match checked {
-                    Ok(true) => Setup::Ready,
-                    Ok(false) => Setup::Needed,
+                    Ok(Lacks::Nothing) => Setup::Ready,
+                    Ok(Lacks::Models) => Setup::Needed(None),
+                    Ok(Lacks::Engine(size)) => Setup::Needed(Some(size)),
                     Err(why) => Setup::Down(why),
                 };
                 cx.notify();
@@ -148,7 +191,8 @@ impl Models {
 
     fn download(&mut self, cx: &mut Context<Self>) {
         self.setup = Setup::Downloading(Pulling::default());
-        let (steps, pulled) = away(&self.muse(cx), cx, pull_missing);
+        let muse = self.muse(cx);
+        let (steps, pulled) = away(&muse, cx, pull_missing);
         self.setting_up = cx.spawn(async move |this, cx| {
             follow(steps, &this, cx, |this, step| {
                 this.setup = Setup::Downloading(step)
@@ -164,7 +208,9 @@ impl Models {
             };
             if let Err(e) = pulled {
                 log::error!("couldn't download the models: {e:#}");
-                return show(Setup::Needed, cx);
+                let (_, left) =
+                    cx.update(|cx| away::<(), _>(&muse, cx, |muse, _| muse.engine_to_fetch()));
+                return show(Setup::Needed(left.await), cx);
             }
             show(Setup::Done, cx);
             cx.background_executor()
@@ -188,9 +234,7 @@ impl Models {
         }
         self.update = Update::Checking;
         let muse = self.muse(cx);
-        let started = away::<(), _>(&muse, cx, |muse, _| {
-            muse.start_engine().map(|()| has_both(muse))
-        });
+        let started = away::<(), _>(&muse, cx, |muse, _| look(muse));
         self.updating = cx.spawn(async move |this, cx| {
             let show = |update, cx: &mut AsyncApp| {
                 this.update(cx, |this, cx| {
@@ -200,8 +244,8 @@ impl Models {
                 .ok();
             };
             match started.1.await {
-                Ok(true) => {}
-                Ok(false) => {
+                Ok(Lacks::Nothing) => {}
+                Ok(Lacks::Models | Lacks::Engine(_)) => {
                     show(Update::Downloading(Pulling::default()), cx);
                     let (steps, pulled) = cx.update(|cx| away(&muse, cx, pull_missing));
                     follow(steps, &this, cx, |this, step| {
@@ -262,11 +306,6 @@ impl Models {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let which = if going.embedding {
-            "embedding"
-        } else {
-            "vision"
-        };
         let (done, total) = going
             .pull
             .as_ref()
@@ -276,7 +315,8 @@ impl Models {
         div()
             .child(
                 para(format!(
-                    "Downloading {which} model{dots} This may take a few minutes."
+                    "Downloading {}{dots} This may take a few minutes.",
+                    going.what
                 ))
                 .mb(r(16.)),
             )
@@ -327,12 +367,16 @@ impl Models {
                     wide(Kind::Quiet, None, "Continue without AI", window, cx)
                         .press(does(Self::without)),
                 ),
-            Setup::Needed => div()
+            Setup::Needed(engine) => div()
                 .child(
-                    para(
+                    para(format!(
                         "Muse uses local AI models for auto-tagging, alt text, and search: \
-                         Qwen3-VL for vision (~6 GB) and nomic-embed-text for similarity (~274 MB).",
-                    )
+                         Qwen3-VL for vision (~6 GB) and nomic-embed-text for similarity (~274 MB).{}",
+                        engine.map_or_else(String::new, |size| format!(
+                            " The engine that runs them is another {:.1} GB.",
+                            size as f64 / 1e9
+                        ))
+                    ))
                     .mb(r(24.)),
                 )
                 .child(

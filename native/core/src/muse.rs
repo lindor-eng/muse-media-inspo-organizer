@@ -11,7 +11,8 @@ use anyhow::{Context, Result};
 use rusqlite::Connection;
 
 use crate::ai::engine::{Engine, Failure};
-use crate::ai::ollama::{EMBED_MODEL, Ollama, VISION_MODEL};
+use crate::ai::fetch::Source;
+use crate::ai::ollama::{EMBED_MODEL, Ollama, Pull, VISION_MODEL};
 use crate::ai::{embeddings, tagging};
 use crate::db::{self, folders, images};
 use crate::drag::Staging;
@@ -132,12 +133,14 @@ impl Muse {
         let library = db::library_dir(&setup.user_data);
         drop(db::open(&library)?);
         let ollama = Ollama::new(&setup.ollama);
-        let engine = Engine::new(
-            ollama.clone(),
-            setup.resources.join("ollama"),
-            setup.user_data.join("ollama-models"),
-            setup.packaged,
-        );
+        let models = setup.user_data.join("ollama-models");
+        let engine = if cfg!(windows) {
+            let dir = setup.user_data.join("ollama");
+            Engine::new(ollama.clone(), dir, models, true).fetched(Source::pinned())
+        } else {
+            let dir = setup.resources.join("ollama");
+            Engine::new(ollama.clone(), dir, models, setup.packaged)
+        };
         let queue = Queue::new(library.join("library.db"), ollama.clone(), events.clone());
         let preferences = Mutex::new(PreferencesFile::open(&setup.user_data));
         Ok(Self(Arc::new(Inner {
@@ -344,6 +347,17 @@ impl Muse {
     /// tries again.
     pub fn start_engine(&self) -> Result<(), Failure> {
         self.0.engine.ensure()
+    }
+
+    /// How many bytes of Ollama there are to fetch before it can start. Only on Windows, where it
+    /// doesn't come with Muse, and not when one of the user's own is running.
+    pub fn engine_to_fetch(&self) -> Option<u64> {
+        let size = self.0.engine.to_fetch()?;
+        (!self.0.ollama.is_running()).then_some(size)
+    }
+
+    pub fn fetch_engine(&self, say: &mut dyn FnMut(Pull)) -> Result<()> {
+        self.0.engine.fetch(say)
     }
 
     pub fn ai_status(&self) -> AiStatus {

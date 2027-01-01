@@ -37,7 +37,7 @@ fn ffmpeg() -> &'static Path {
         let dir = exe.parent().unwrap_or(Path::new("."));
         let packaged = [
             dir.join("../Resources/ffmpeg").join(NAME),
-            dir.join("ffmpeg").join(NAME),
+            dir.join("resources/ffmpeg").join(NAME),
         ];
         if let Some(path) = packaged.into_iter().find(|path| path.exists()) {
             #[cfg(unix)]

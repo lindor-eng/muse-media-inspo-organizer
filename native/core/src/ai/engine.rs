@@ -9,9 +9,10 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::ollama::Ollama;
+use super::fetch::{Source, fetch};
+use super::ollama::{Ollama, Pull};
 
-const PROGRAM: &str = if cfg!(windows) {
+pub(super) const PROGRAM: &str = if cfg!(windows) {
     "ollama.exe"
 } else {
     "ollama"
@@ -59,6 +60,9 @@ pub struct Engine {
     models: PathBuf,
     /// Whether what's in `dir` is Muse's own to repair.
     ours: bool,
+    /// What belongs in `dir`, if it's fetched rather than being part of Muse.
+    source: Option<Source>,
+    fetching: Mutex<()>,
     limit: Duration,
     state: Mutex<State>,
     started: Condvar,
@@ -82,9 +86,32 @@ impl Engine {
             dir,
             models,
             ours,
+            source: None,
+            fetching: Mutex::default(),
             limit: LIMIT,
             state: Mutex::default(),
             started: Condvar::new(),
+        }
+    }
+
+    /// One whose program comes from `source` when it's asked for.
+    pub fn fetched(mut self, source: Source) -> Self {
+        self.source = Some(source);
+        self
+    }
+
+    /// How much there is to fetch before it can start, if it's that kind and hasn't been.
+    pub fn to_fetch(&self) -> Option<u64> {
+        let source = self.source.as_ref()?;
+        (!source.is_in(&self.dir)).then_some(source.size)
+    }
+
+    /// Gets what [`Engine::to_fetch`] is about, if anything.
+    pub fn fetch(&self, say: &mut dyn FnMut(Pull)) -> anyhow::Result<()> {
+        let _one_at_a_time = self.fetching.lock().unwrap_or_else(PoisonError::into_inner);
+        match &self.source {
+            Some(source) => fetch(source, &self.dir, say),
+            None => Ok(()),
         }
     }
 
@@ -133,7 +160,7 @@ impl Engine {
         }
 
         let program = self.dir.join(PROGRAM);
-        if !program.exists() {
+        if !program.exists() || self.to_fetch().is_some() {
             return Err(failed(Reason::Missing, program.display().to_string()));
         }
         if self.ours {

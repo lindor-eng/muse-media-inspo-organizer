@@ -57,7 +57,8 @@ fn written(keys: &Keystroke) -> String {
         (held.platform, "Win"),
     ]
     .into_iter()
-    .filter_map(|(held, name)| held.then(|| name.into()))
+    .filter(|(held, _)| *held)
+    .map(|(_, name)| name.into())
     .collect();
     all.push(match keys.key.as_str() {
         "delete" => "Del".into(),
