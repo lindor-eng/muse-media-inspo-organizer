@@ -17,10 +17,13 @@ use crate::dialogs::backdrop;
 use crate::input::{Input, Said};
 use crate::menus;
 use crate::parts::{Frame, Range, boxed, grouped, scroller, select, slider_then};
+use muse_core::{OTHER, THIS};
+
 use crate::platform::{self, Day};
 use crate::store::{Section, Store};
 use crate::syncing::{GOOD, OFF, WARN, dot};
 use crate::tabbing::*;
+use crate::theme::CONTROL;
 use crate::theme::*;
 
 const SECTIONS: [(Section, &str, &str); 6] = [
@@ -719,12 +722,11 @@ impl Settings {
         let place = note(short(&path.to_string_lossy()))
             .font_family("Menlo")
             .into_any_element();
-        let finder =
-            button("Show in Finder", Tone::Plain, false, window, cx).press(move |_, cx| {
-                if !crate::driven() {
-                    cx.open_with_system(&path);
-                }
-            });
+        let finder = button(SHOW_IN, Tone::Plain, false, window, cx).press(move |_, cx| {
+            if !crate::driven() {
+                cx.open_with_system(&path);
+            }
+        });
         let number =
             |what: fn(&LibraryInfo) -> String| self.library.as_ref().map_or("…".into(), what);
         let numbers = [
@@ -804,7 +806,11 @@ impl Settings {
         let about = format!(
             "Items are deleted for good once they've been in the Trash this long.{}",
             if both {
-                " With sync on, that's on every Mac."
+                if cfg!(windows) {
+                    " With sync on, that's on every computer."
+                } else {
+                    " With sync on, that's on every Mac."
+                }
             } else {
                 ""
             }
@@ -1059,7 +1065,11 @@ impl Settings {
             let status = match (on, listening) {
                 (true, true) => dot(
                     GOOD,
-                    "Listening. Only Send to Muse, on this Mac, can reach it.",
+                    if cfg!(windows) {
+                        "Listening. Only Send to Muse, on this PC, can reach it."
+                    } else {
+                        "Listening. Only Send to Muse, on this Mac, can reach it."
+                    },
                 ),
                 (true, false) => dot(WARN, "Couldn't start: another copy of Muse may be open."),
                 (false, _) => dot(OFF, "Off. The extension says Muse isn't open."),
@@ -1162,9 +1172,9 @@ impl Settings {
         let anywhere = group(
             "Anywhere",
             &[
-                ("Import files or folders", &["⌘", "O"], ""),
-                ("Paste an image or link to import it", &["⌘", "V"], ""),
-                ("Settings", &["⌘", ","], ""),
+                ("Import files or folders", &[CONTROL, "O"], ""),
+                ("Paste an image or link to import it", &[CONTROL, "V"], ""),
+                ("Settings", &[CONTROL, ","], ""),
             ],
         );
         let grid = group(
@@ -1172,7 +1182,7 @@ impl Settings {
             &[
                 ("Bigger thumbnails", &["+"], ""),
                 ("Smaller thumbnails", &["−"], ""),
-                ("Select several", &["⌘"], "+ click"),
+                ("Select several", &[CONTROL], "+ click"),
                 ("Clear the selection", &["Esc"], ""),
             ],
         );
@@ -1181,7 +1191,7 @@ impl Settings {
             &[
                 ("Previous image", &["←"], ""),
                 ("Next image", &["→"], ""),
-                ("Copy the image", &["⌘", "C"], ""),
+                ("Copy the image", &[CONTROL, "C"], ""),
                 ("Back to the grid", &["Esc"], ""),
             ],
         );
@@ -1268,7 +1278,11 @@ impl Settings {
         let what = if sync.enabled {
             "Images, videos, folders, tags, notes and AI descriptions"
         } else {
-            "Off. Nothing leaves this Mac, and other Macs can't see it."
+            if cfg!(windows) {
+                "Off. Nothing leaves this PC, and other computers can't see it."
+            } else {
+                "Off. Nothing leaves this Mac, and other Macs can't see it."
+            }
         };
         let here = cx.weak_entity();
         let press = move |_: &mut Window, cx: &mut App| {
@@ -1305,7 +1319,7 @@ impl Settings {
                             .sm()
                             .medium()
                             .text_color(c(GRAY_100))
-                            .child("This Mac's name")
+                            .child(format!("This {THIS}'s name"))
                             .tap(move |window, cx| {
                                 name.update(cx, |name, cx| name.focus(window, cx))
                             }),
@@ -1384,7 +1398,7 @@ impl Settings {
                 let status = div()
                     .xs()
                     .text_color(c(GRAY_400))
-                    .child("Has sync on, not paired with this Mac");
+                    .child(format!("Has sync on, not paired with this {THIS}"));
                 let id = mac.device_id.clone();
                 let pair = button("Pair…", Tone::Main, pairing, window, cx);
                 let pair = pair.when(!pairing, |pair| {
@@ -1420,7 +1434,7 @@ impl Settings {
                         .child(spinning(turning, "looking", 1.)),
                 )
             } else {
-                text.child("Not listening for other Macs.")
+                text.child(format!("Not listening for other {OTHER}s."))
             }
         };
         page.children(sync.error.map(|error| {
@@ -1436,7 +1450,14 @@ impl Settings {
         .when(!peers.is_empty(), |page| {
             page.child(titled("Syncing with", card(peers)))
         })
-        .child(titled("Other Macs on this network", nearby))
+        .child(titled(
+            if cfg!(windows) {
+                "Other computers on this network"
+            } else {
+                "Other Macs on this network"
+            },
+            nearby,
+        ))
         .child(self.leaving(sync.paired, window, cx))
     }
 
@@ -1492,7 +1513,7 @@ impl Settings {
                     .text_color(mix(c(RED_400), c(RED_300), t))
                     .border(r(1.))
                     .border_color(mix(ca(RED_900, 0.6), c(RED_800), t))
-                    .child("Stop syncing this Mac…")
+                    .child(format!("Stop syncing this {THIS}…"))
             })
             .button()
             .on_click(cx.listener(|this, _, _, cx| {
@@ -1523,10 +1544,24 @@ impl Settings {
     }
 }
 
+const SHOW_IN: &str = if cfg!(windows) {
+    "Show in Explorer"
+} else {
+    "Show in Finder"
+};
+
 fn how_it_works() -> Div {
     let steps = [
-        "Turn sync on here and in Muse on your other Mac.",
-        "Each Mac lists the other. Click Pair on one and check both show the same six digits.",
+        if cfg!(windows) {
+            "Turn sync on here and in Muse on your other computer."
+        } else {
+            "Turn sync on here and in Muse on your other Mac."
+        },
+        if cfg!(windows) {
+            "Each computer lists the other. Click Pair on one and check both show the same six digits."
+        } else {
+            "Each Mac lists the other. Click Pair on one and check both show the same six digits."
+        },
         "The two libraries merge. From then on, anything added, moved, tagged, edited or deleted \
          on one Mac shows up on the other within seconds while both are on the same network. A Mac \
          that was away catches up when it's back.",

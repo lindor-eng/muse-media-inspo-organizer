@@ -30,3 +30,8 @@ pub use muse::{AiStatus, Event, Events, LibraryInfo, Muse, Setup, Work};
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub use rusqlite::Connection;
+
+/// What this computer is called in a sentence.
+pub const THIS: &str = if cfg!(windows) { "PC" } else { "Mac" };
+/// What one it syncs with is. From a PC it could be either.
+pub const OTHER: &str = if cfg!(windows) { "computer" } else { "Mac" };

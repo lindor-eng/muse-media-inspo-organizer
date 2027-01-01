@@ -1,4 +1,5 @@
-//! New versions of Muse, from its releases on GitHub: a `.pkg` that macOS installs.
+//! New versions of Muse, from its releases on GitHub: a `.pkg` that macOS installs, and an `.exe`
+//! for Windows.
 
 use std::fs::File;
 use std::io::{BufWriter, Read, Write};
@@ -7,6 +8,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 pub const RELEASES: &str =
     "https://api.github.com/repos/lindor-eng/muse-media-inspo-organizer/releases/latest";
@@ -23,6 +25,9 @@ const PROCESSOR: &str = if cfg!(target_arch = "aarch64") {
     "x64"
 };
 
+/// How its name ends.
+const INSTALLER: &str = if cfg!(windows) { ".exe" } else { ".pkg" };
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Update {
     pub version: String,
@@ -32,6 +37,8 @@ pub struct Update {
     /// 0 if GitHub didn't say.
     pub size: u64,
     pub filename: String,
+    /// The SHA-256 GitHub worked out when it was uploaded, in hexadecimal.
+    pub sum: Option<String>,
 }
 
 fn agent() -> ureq::Agent {
@@ -75,13 +82,13 @@ pub fn check(releases: &str, current: &str) -> Result<Option<Update>> {
         .into_iter()
         .flatten()
         .filter_map(|asset| Some((asset["name"].as_str()?, asset)))
-        .filter(|(name, _)| name.to_lowercase().ends_with(".pkg"))
+        .filter(|(name, _)| name.to_lowercase().ends_with(INSTALLER))
         .collect();
     let (filename, package) = packages
         .iter()
         .find(|(name, _)| name.to_lowercase().contains(PROCESSOR))
         .or(packages.first())
-        .context("Latest release has no .pkg installer attached.")?;
+        .with_context(|| format!("Latest release has no {INSTALLER} installer attached."))?;
     Ok(Some(Update {
         version: version.into(),
         notes: release["body"].as_str().unwrap_or_default().trim().into(),
@@ -91,6 +98,10 @@ pub fn check(releases: &str, current: &str) -> Result<Option<Update>> {
             .into(),
         size: package["size"].as_u64().unwrap_or(0),
         filename: (*filename).into(),
+        sum: package["digest"]
+            .as_str()
+            .and_then(|digest| digest.strip_prefix("sha256:"))
+            .map(str::to_lowercase),
     }))
 }
 
@@ -129,6 +140,10 @@ pub fn download(update: &Update, mut progress: impl FnMut(u64, u64)) -> Result<P
 
     let dir = tempfile::Builder::new().prefix("muse-update-").tempdir()?;
     // Only its name: it mustn't say where to go.
+    if cfg!(windows) && update.sum.is_none() {
+        // Nothing else vouches for it there, as it isn't signed.
+        bail!("GitHub has no checksum for it.");
+    }
     let name = Path::new(&update.filename)
         .file_name()
         .context("the installer has no name")?;
@@ -137,18 +152,24 @@ pub fn download(update: &Update, mut progress: impl FnMut(u64, u64)) -> Result<P
     let mut body = response.body_mut().with_config().limit(u64::MAX).reader();
     let mut piece = vec![0; 64 * 1024];
     let mut done = 0;
+    let mut sum = Sha256::new();
     loop {
         let read = body.read(&mut piece)?;
         if read == 0 {
             break;
         }
         file.write_all(&piece[..read])?;
+        sum.update(&piece[..read]);
         done += read as u64;
         progress(done, total);
     }
     file.into_inner()?.sync_all()?;
     if update.size > 0 && done != update.size {
         bail!("The download was cut short.");
+    }
+    let sum: String = sum.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    if update.sum.as_ref().is_some_and(|wanted| *wanted != sum) {
+        bail!("The download isn't what was released.");
     }
     progress(done, if total > 0 { total } else { done });
     // Kept from here on: the installer needs it.
@@ -203,10 +224,17 @@ pub fn install(package: &Path) -> Result<()> {
     bail!("{why}")
 }
 
-/// Windows' installer comes with the Windows version.
-#[cfg(not(target_os = "macos"))]
-pub fn install(_: &Path) -> Result<()> {
-    bail!("Muse can't install updates here yet.")
+/// Starts the installer, which waits for Muse to quit, and opens the new version when it's done.
+#[cfg(windows)]
+pub fn install(package: &Path) -> Result<()> {
+    if !package.exists() {
+        bail!("Downloaded installer is missing.");
+    }
+    std::process::Command::new(package)
+        .args(["/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/REOPEN"])
+        .spawn()
+        .context("Windows wouldn't start the installer")?;
+    Ok(())
 }
 
 #[cfg(test)]

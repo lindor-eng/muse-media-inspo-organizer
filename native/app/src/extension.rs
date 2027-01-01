@@ -11,12 +11,8 @@ pub fn offer(muse: &Muse, window: &mut Window, cx: &mut App) {
     let muse = muse.clone();
     let found = cx.background_spawn(async move {
         let folder = muse.install_extension();
-        let mut places = vec!["/Applications".into()];
-        places.extend(std::env::home_dir().map(|home| home.join("Applications")));
-        (
-            folder,
-            extension::browser(platform::default_browser(), &places),
-        )
+        let browser = extension::browser(platform::default_browser(), platform::find_browser);
+        (folder, browser)
     });
     window
         .spawn(cx, async move |cx| {

@@ -67,6 +67,7 @@ const MISSPELLED: u32 = 0xc73935;
 
 pub fn bind(cx: &mut App) {
     let here = Some("Text");
+    #[cfg(not(windows))]
     cx.bind_keys([
         KeyBinding::new("backspace", Backspace, here),
         KeyBinding::new("shift-backspace", Backspace, here),
@@ -112,6 +113,48 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("cmd-v", Paste, here),
         KeyBinding::new("cmd-alt-shift-v", PastePlain, here),
         KeyBinding::new("cmd-a", SelectAll, here),
+    ]);
+    // As Chromium has them there, without what only macOS gives every text field.
+    #[cfg(windows)]
+    cx.bind_keys([
+        KeyBinding::new("backspace", Backspace, here),
+        KeyBinding::new("shift-backspace", Backspace, here),
+        KeyBinding::new("delete", DeleteForward, here),
+        KeyBinding::new("ctrl-backspace", DeleteWord, here),
+        KeyBinding::new("ctrl-delete", DeleteWordForward, here),
+        KeyBinding::new("left", Left, here),
+        KeyBinding::new("right", Right, here),
+        KeyBinding::new("up", Up, here),
+        KeyBinding::new("down", Down, here),
+        KeyBinding::new("ctrl-left", WordLeft, here),
+        KeyBinding::new("ctrl-right", WordRight, here),
+        KeyBinding::new("home", Start, here),
+        KeyBinding::new("end", End, here),
+        KeyBinding::new("ctrl-home", Top, here),
+        KeyBinding::new("ctrl-end", Bottom, here),
+        KeyBinding::new("shift-left", SelectLeft, here),
+        KeyBinding::new("shift-right", SelectRight, here),
+        KeyBinding::new("shift-up", SelectUp, here),
+        KeyBinding::new("shift-down", SelectDown, here),
+        KeyBinding::new("ctrl-shift-left", SelectWordLeft, here),
+        KeyBinding::new("ctrl-shift-right", SelectWordRight, here),
+        KeyBinding::new("shift-home", SelectStart, here),
+        KeyBinding::new("shift-end", SelectEnd, here),
+        KeyBinding::new("ctrl-shift-home", SelectTop, here),
+        KeyBinding::new("ctrl-shift-end", SelectBottom, here),
+        KeyBinding::new("shift-enter", NewLine, Some("Text && lines")),
+        KeyBinding::new("enter", Enter, Some("Text && lines")),
+        KeyBinding::new("ctrl-z", Undo, here),
+        KeyBinding::new("ctrl-y", Redo, here),
+        KeyBinding::new("ctrl-shift-z", Redo, here),
+        KeyBinding::new("ctrl-x", Cut, here),
+        KeyBinding::new("shift-delete", Cut, here),
+        KeyBinding::new("ctrl-c", Copy, here),
+        KeyBinding::new("ctrl-insert", Copy, here),
+        KeyBinding::new("ctrl-v", Paste, here),
+        KeyBinding::new("shift-insert", Paste, here),
+        KeyBinding::new("ctrl-shift-v", PastePlain, here),
+        KeyBinding::new("ctrl-a", SelectAll, here),
     ]);
 }
 

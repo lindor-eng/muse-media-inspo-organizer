@@ -570,6 +570,16 @@ pub fn default_browser() -> Option<Browser> {
     })
 }
 
+/// Where the app of that name is, if it's installed.
+pub fn find_browser(name: &str) -> Option<PathBuf> {
+    let home = std::env::home_dir().map(|home| home.join("Applications"));
+    [Some("/Applications".into()), home]
+        .into_iter()
+        .flatten()
+        .map(|folder: PathBuf| folder.join(format!("{name}.app")))
+        .find(|path| path.exists())
+}
+
 /// Has `app` open an address, whichever browser is the usual one.
 pub fn open_with(app: &Path, address: &str) -> std::io::Result<()> {
     let status = std::process::Command::new("open")

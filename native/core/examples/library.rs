@@ -534,6 +534,7 @@ impl Rust {
             "update:download" => {
                 let mut said = Vec::new();
                 let update = Update {
+                    sum: None,
                     version: String::new(),
                     notes: String::new(),
                     address: text(first.get("pkgUrl")).unwrap_or_default(),

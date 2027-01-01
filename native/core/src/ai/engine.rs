@@ -40,6 +40,9 @@ pub struct Failure {
 impl fmt::Display for Reason {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         f.write_str(match self {
+            Self::Missing if cfg!(windows) => "The local AI engine is missing. Muse downloads it the first time it's needed.",
+            Self::NotExecutable if cfg!(windows) => "Windows wouldn't let the local AI engine run. Check that your antivirus isn't holding it back, then use Try again.",
+            Self::DidNotStart if cfg!(windows) => "The local AI engine failed to start. Restarting the PC usually fixes this.",
             Self::Missing => "The local AI engine is missing from this copy of Muse. Reinstall using the .pkg installer to restore it.",
             Self::NotExecutable => "macOS wouldn't let the local AI engine run. Muse just tried to repair it — use Try again. If it keeps failing, reinstall using the .pkg installer.",
             Self::DidNotStart => "The local AI engine failed to start. Reinstalling with the .pkg installer usually fixes this.",
@@ -147,6 +150,8 @@ impl Engine {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped());
+        #[cfg(windows)]
+        crate::video::without_a_window(&mut command);
         let said = Arc::new(Mutex::new(VecDeque::new()));
         {
             let mut state = self.state();
@@ -160,6 +165,10 @@ impl Engine {
                 };
                 failed(reason, format!("{}: {e}", program.display()))
             })?;
+            #[cfg(windows)]
+            if let Err(e) = tie(&child) {
+                log::warn!("Ollama may be left running if Muse is stopped: {e}");
+            }
             if let Some(stderr) = child.stderr.take() {
                 let said = said.clone();
                 thread::spawn(move || listen(stderr, &said));
@@ -225,6 +234,52 @@ impl Drop for Engine {
     }
 }
 
+/// Windows ends everything Ollama started along with Muse, however Muse ends.
+#[cfg(windows)]
+fn tie(child: &Child) -> windows::core::Result<()> {
+    use std::os::windows::io::AsRawHandle;
+    use std::sync::OnceLock;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+        SetInformationJobObject,
+    };
+    /// Never closed by us: that's what ends them.
+    static JOB: OnceLock<isize> = OnceLock::new();
+    // SAFETY: a description of ours, and a program that's still held.
+    unsafe {
+        let job = match JOB.get() {
+            Some(job) => HANDLE(*job as *mut _),
+            None => {
+                let job = CreateJobObjectW(None, None)?;
+                let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+                limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                SetInformationJobObject(
+                    job,
+                    JobObjectExtendedLimitInformation,
+                    (&raw const limits).cast(),
+                    size_of_val(&limits) as u32,
+                )?;
+                HANDLE(*JOB.get_or_init(|| job.0 as isize) as *mut _)
+            }
+        };
+        AssignProcessToJobObject(job, HANDLE(child.as_raw_handle()))
+    }
+}
+
+/// Ends it and everything it started, which Windows doesn't do by itself.
+#[cfg(windows)]
+fn end_all(child: &mut Child) {
+    let mut command = Command::new("taskkill");
+    command.args(["/T", "/F", "/PID", &child.id().to_string()]);
+    command.stdout(Stdio::null()).stderr(Stdio::null());
+    crate::video::without_a_window(&mut command);
+    if !command.status().is_ok_and(|status| status.success()) {
+        let _ = child.kill();
+    }
+}
+
 /// Asks it to stop, so it can stop the programs it started in turn.
 fn end(mut child: Child) {
     #[cfg(unix)]
@@ -233,8 +288,8 @@ fn end(mut child: Child) {
         // SAFETY: only sends a signal.
         unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGTERM) };
     }
-    #[cfg(not(unix))]
-    let _ = child.kill();
+    #[cfg(windows)]
+    end_all(&mut child);
     thread::spawn(move || child.wait());
 }
 

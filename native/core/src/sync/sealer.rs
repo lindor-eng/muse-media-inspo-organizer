@@ -113,6 +113,102 @@ mod keychain {
     }
 }
 
+#[cfg(windows)]
+pub use account::Account;
+
+#[cfg(windows)]
+mod account {
+    use anyhow::{Context, Result, ensure};
+    use windows::Win32::Foundation::{HLOCAL, LocalFree};
+    use windows::Win32::Security::Cryptography::{
+        CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData,
+    };
+
+    use super::{Sealer, Unsealed};
+    use crate::base64;
+
+    const SEALED: &str = "dp:";
+
+    /// Windows seals it for whoever is signed in, on this computer.
+    pub struct Account;
+
+    impl Sealer for Account {
+        fn seal(&self, secret: &[u8]) -> String {
+            match sealed(secret) {
+                Ok(sealed) => format!("{SEALED}{}", base64::encode(&sealed)),
+                Err(e) => {
+                    log::warn!("Windows can't seal the sync key, so it's stored as it is: {e:#}");
+                    Unsealed.seal(secret)
+                }
+            }
+        }
+
+        fn open(&self, sealed: &str) -> Result<Vec<u8>> {
+            match sealed.strip_prefix(SEALED) {
+                Some(sealed) => opened(&base64::decode(sealed)),
+                None => Unsealed.open(sealed),
+            }
+        }
+    }
+
+    fn blob(bytes: &[u8]) -> Result<CRYPT_INTEGER_BLOB> {
+        Ok(CRYPT_INTEGER_BLOB {
+            cbData: bytes.len().try_into()?,
+            // Only read from.
+            pbData: bytes.as_ptr().cast_mut(),
+        })
+    }
+
+    /// Copies what Windows made, and gives its memory back.
+    fn taken(made: CRYPT_INTEGER_BLOB) -> Result<Vec<u8>> {
+        ensure!(!made.pbData.is_null(), "Windows gave nothing back");
+        // SAFETY: Windows says how long it is, and leaves freeing it to us.
+        unsafe {
+            let bytes = std::slice::from_raw_parts(made.pbData, made.cbData as usize).to_vec();
+            LocalFree(Some(HLOCAL(made.pbData.cast())));
+            Ok(bytes)
+        }
+    }
+
+    fn sealed(secret: &[u8]) -> Result<Vec<u8>> {
+        let mut made = CRYPT_INTEGER_BLOB::default();
+        let how = CRYPTPROTECT_UI_FORBIDDEN;
+        // SAFETY: what's pointed to is there until it returns.
+        unsafe { CryptProtectData(&blob(secret)?, None, None, None, None, how, &mut made)? };
+        taken(made)
+    }
+
+    fn opened(sealed: &[u8]) -> Result<Vec<u8>> {
+        let mut made = CRYPT_INTEGER_BLOB::default();
+        let how = CRYPTPROTECT_UI_FORBIDDEN;
+        // SAFETY: what's pointed to is there until it returns.
+        unsafe { CryptUnprotectData(&blob(sealed)?, None, None, None, None, how, &mut made) }
+            .context("sealed by someone else, or on another computer")?;
+        taken(made)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn opens_what_it_sealed() {
+            let secret: Vec<u8> = (0..32).collect();
+            let sealed = Account.seal(&secret);
+            assert!(sealed.starts_with(SEALED) && !sealed.contains(&base64::encode(&secret)));
+            assert_eq!(Account.open(&sealed).unwrap(), secret);
+            assert_eq!(Account.open(&Unsealed.seal(&secret)).unwrap(), secret);
+            let mut spoilt = base64::decode(&sealed[SEALED.len()..]);
+            *spoilt.last_mut().unwrap() ^= 1;
+            assert!(
+                Account
+                    .open(&format!("{SEALED}{}", base64::encode(&spoilt)))
+                    .is_err()
+            );
+        }
+    }
+}
+
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::keychain::{open_with, seal_with};

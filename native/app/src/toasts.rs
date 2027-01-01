@@ -428,7 +428,7 @@ impl Render for SyncToast {
         };
         let title = match &shown.names[..] {
             [name] => format!("Synced with {name}"),
-            names => format!("Synced with {} Macs", names.len()),
+            names => format!("Synced with {} {}s", names.len(), muse_core::OTHER),
         };
         let what = describe(shown.added, shown.removed, shown.changed);
         let bottom = if self.store.read(cx).ai_toast {

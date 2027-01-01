@@ -83,6 +83,14 @@ struct Ran {
     failure: Option<String>,
 }
 
+/// Windows opens one for every program that writes text, unless it's asked not to.
+#[cfg(windows)]
+pub(crate) fn without_a_window(command: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    command.creation_flags(CREATE_NO_WINDOW);
+}
+
 fn run(program: &Path, args: &[&OsStr], limit: Duration) -> Ran {
     let failed = |why: &str| Ran {
         output: Vec::new(),
@@ -97,11 +105,7 @@ fn run(program: &Path, args: &[&OsStr], limit: Duration) -> Ran {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
+    without_a_window(&mut command);
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {

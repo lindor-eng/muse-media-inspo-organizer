@@ -7,8 +7,8 @@ use gpui::{Pixels, Point};
 #[cfg(target_os = "macos")]
 #[path = "mac.rs"]
 mod system;
-#[cfg(not(target_os = "macos"))]
-#[path = "elsewhere.rs"]
+#[cfg(windows)]
+#[path = "win.rs"]
 mod system;
 
 pub use system::*;

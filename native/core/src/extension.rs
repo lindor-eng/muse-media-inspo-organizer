@@ -67,20 +67,18 @@ pub struct Browser {
     pub path: PathBuf,
 }
 
-/// The default browser if the extension works in it, otherwise the first that's installed in one of
-/// `applications`.
-pub fn browser(default: Option<Browser>, applications: &[PathBuf]) -> Option<Browser> {
+/// The default browser if the extension works in it, otherwise the first that `find` has a place for.
+pub fn browser(
+    default: Option<Browser>,
+    find: impl Fn(&str) -> Option<PathBuf>,
+) -> Option<Browser> {
     default
         .filter(|b| BROWSERS.contains(&b.name.as_str()))
         .or_else(|| {
             BROWSERS.iter().find_map(|name| {
-                let path = applications
-                    .iter()
-                    .map(|dir| dir.join(format!("{name}.app")))
-                    .find(|path| path.exists())?;
                 Some(Browser {
                     name: (*name).into(),
-                    path,
+                    path: find(name)?,
                 })
             })
         })
@@ -92,10 +90,15 @@ pub fn instructions(browser: Option<&Browser>, folder: &Path) -> String {
         Some(browser) => format!("Muse will open {}'s Extensions page.", browser.name),
         None => "Muse couldn't find Chrome, Arc, Brave, Edge, or Vivaldi. In your browser, open chrome://extensions, then:".into(),
     };
+    let choose = if cfg!(windows) {
+        "2. Click Load unpacked, press Ctrl+L, paste, and press Enter. Then click Select Folder."
+    } else {
+        "2. Click Load unpacked, press ⌘⇧G, paste, and press Return. Then click Select."
+    };
     format!(
         "{start}\n\n\
         1. Turn on Developer mode (top right of the Extensions page).\n\
-        2. Click Load unpacked, press ⌘⇧G, paste, and press Return. Then click Select.\n\
+        {choose}\n\
         3. Pin Send to Muse to your toolbar.\n\n\
         The folder path will be on your clipboard, ready to paste:\n\
         {}\n\n\

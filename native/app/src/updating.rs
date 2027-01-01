@@ -171,7 +171,14 @@ impl Updating {
         let (_, installed) = away::<(), _>(&self.muse(cx), cx, move |_, _| install(&package));
         self.work = cx.spawn(async move |this, cx| match installed.await {
             // The new version is in place, and this one makes way for it.
-            Ok(()) => cx.update(|cx| cx.restart()),
+            Ok(()) => cx.update(|cx| {
+                // The installer there is waiting for it to go, and does the rest.
+                if cfg!(windows) {
+                    cx.quit()
+                } else {
+                    cx.restart()
+                }
+            }),
             Err(e) => {
                 log::error!("couldn't install the update: {e:#}");
                 this.update(cx, |this, cx| {
@@ -483,9 +490,11 @@ impl Updating {
                         .xs()
                         .text_center()
                         .text_color(c(GRAY_500))
-                        .child(
-                            "Enter your password when macOS asks. Muse will restart automatically.",
-                        ),
+                        .child(if cfg!(windows) {
+                            "Muse will close, and open again when it's done."
+                        } else {
+                            "Enter your password when macOS asks. Muse will restart automatically."
+                        }),
                 ),
             State::InstallFailed(why) => {
                 let why = format!(

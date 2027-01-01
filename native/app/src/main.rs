@@ -8,6 +8,8 @@ mod bundles;
 mod choices;
 #[cfg(target_os = "macos")]
 mod clip_mac;
+#[cfg(windows)]
+mod clip_win;
 mod details;
 mod dialogs;
 #[cfg(feature = "driver")]
@@ -22,6 +24,8 @@ mod menus;
 mod models;
 mod moving;
 mod new_board;
+#[cfg(windows)]
+mod odds_win;
 mod pairing;
 mod palette;
 #[cfg(target_os = "macos")]
@@ -42,6 +46,8 @@ mod updating;
 mod video;
 #[cfg(target_os = "macos")]
 mod words_mac;
+#[cfg(windows)]
+mod words_win;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -94,6 +100,17 @@ fn setup() -> Result<Setup> {
             .is_some_and(|app| app.extension().is_some_and(|e| e == "app"))
     });
     let chosen = env::var_os("MUSE_USER_DATA_DIR").map(PathBuf::from);
+    // Installed, what comes with it is beside the program there.
+    #[cfg(windows)]
+    if let Some(resources) = program
+        .parent()
+        .map(|folder| folder.join("resources"))
+        .filter(|folder| folder.join("browser-extension").is_dir())
+    {
+        let own = || Some(PathBuf::from(env::var_os("APPDATA")?).join("Muse"));
+        let user_data = chosen.or_else(own).context("no folder for settings")?;
+        return Ok(Setup::new(user_data, resources, true));
+    }
     if let Some(contents) = bundle {
         // A preview goes by another name, which keeps it out of the real one's library and keychain.
         let name =

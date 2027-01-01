@@ -674,7 +674,7 @@ impl Sidebar {
                                     .child(row(
                                         "Multi-select",
                                         vec![
-                                            key("⌘").into_any_element(),
+                                            key(CONTROL).into_any_element(),
                                             div()
                                                 .text_color(c(GRAY_500))
                                                 .child("+ click")
@@ -693,7 +693,7 @@ impl Sidebar {
                                     .child(row(
                                         "Copy image",
                                         vec![
-                                            key("⌘").into_any_element(),
+                                            key(CONTROL).into_any_element(),
                                             key("C").into_any_element(),
                                         ],
                                     ))
@@ -846,7 +846,11 @@ impl Sidebar {
             .child(
                 button("settings", "settings", window, cx)
                     .mr(r(10.))
-                    .title("Settings (⌘,)")
+                    .title(if cfg!(windows) {
+                        "Settings (Ctrl+,)"
+                    } else {
+                        "Settings (⌘,)"
+                    })
                     .button()
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.store

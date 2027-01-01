@@ -174,8 +174,12 @@ impl Pairing {
                      there."
                 )),
                 shows(code.as_deref().unwrap_or_default()),
-                small("The two libraries are merged: everything on either Mac ends up on both.")
-                    .text_color(ca(AMBER_300, 0.9)),
+                small(if cfg!(windows) {
+                    "The two libraries are merged: everything on either computer ends up on both."
+                } else {
+                    "The two libraries are merged: everything on either Mac ends up on both."
+                })
+                .text_color(ca(AMBER_300, 0.9)),
             ]);
         }
         match phase {

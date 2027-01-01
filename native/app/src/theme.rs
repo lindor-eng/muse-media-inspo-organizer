@@ -442,3 +442,6 @@ pub fn to_srgb(color: [u8; 3]) -> [u8; 3] {
         (v * 255.).round() as u8
     })
 }
+
+/// The key most shortcuts are with, as it's shown.
+pub const CONTROL: &str = if cfg!(windows) { "Ctrl" } else { "⌘" };

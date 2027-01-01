@@ -18,6 +18,8 @@ actions!(
         ShowAll,
         Quit,
         ImportFiles,
+        /// Only on Windows, which has separate panels for files and folders.
+        ImportFolders,
         ExportLibrary,
         ImportLibrary,
         InstallExtension,
@@ -63,6 +65,7 @@ fn zoom(shell: &mut Shell, by: Option<f32>, cx: &mut gpui::Context<Shell>) {
 }
 
 pub fn setup(cx: &mut App) {
+    #[cfg(not(windows))]
     cx.bind_keys([
         KeyBinding::new("cmd-,", Settings, None),
         KeyBinding::new("cmd-h", Hide, None),
@@ -80,6 +83,23 @@ pub fn setup(cx: &mut App) {
         KeyBinding::new("cmd-c", input::Copy, None),
         KeyBinding::new("cmd-v", input::Paste, None),
     ]);
+    #[cfg(windows)]
+    cx.bind_keys([
+        KeyBinding::new("ctrl-,", Settings, None),
+        KeyBinding::new("ctrl-q", Quit, None),
+        KeyBinding::new("ctrl-o", ImportFiles, None),
+        KeyBinding::new("ctrl-shift-o", ImportFolders, None),
+        KeyBinding::new("ctrl-0", ActualSize, None),
+        // The first is the one the menu shows.
+        KeyBinding::new("ctrl-+", ZoomIn, None),
+        KeyBinding::new("ctrl-=", ZoomIn, None),
+        KeyBinding::new("ctrl--", ZoomOut, None),
+        KeyBinding::new("f11", FullScreen, None),
+        KeyBinding::new("ctrl-m", Minimize, None),
+        // Outside a text field these are for the window itself.
+        KeyBinding::new("ctrl-c", input::Copy, None),
+        KeyBinding::new("ctrl-v", input::Paste, None),
+    ]);
     input::bind(cx);
 
     cx.on_action(|_: &About, _| platform::show_about());
@@ -95,6 +115,10 @@ pub fn setup(cx: &mut App) {
             .update(cx, |store, cx| store.open_settings(None, cx))
     });
     in_front::<ImportFiles>(cx, |shell, _, cx| choose_files(&shell.store, cx));
+    #[cfg(windows)]
+    in_front::<ImportFolders>(cx, |shell, _, cx| {
+        crate::grid::import_chosen(&shell.store, platform::ask_for_folders(cx), cx)
+    });
     in_front::<input::Paste>(cx, |shell, _, cx| shell.paste(cx));
     in_front::<ActualSize>(cx, |shell, _, cx| zoom(shell, None, cx));
     in_front::<ZoomIn>(cx, |shell, _, cx| zoom(shell, Some(ZOOM_STEP), cx));
@@ -130,6 +154,68 @@ pub fn setup(cx: &mut App) {
 pub fn show(cx: &mut App) {
     let menu = |name: &'static str, items: Vec<MenuItem>| Menu::new(name).items(items);
     let line = MenuItem::separator;
+    if cfg!(windows) {
+        cx.set_menus([
+            menu(
+                "File",
+                vec![
+                    MenuItem::action("Import Files…", ImportFiles),
+                    MenuItem::action("Import Folders…", ImportFolders),
+                    line(),
+                    MenuItem::action("Export Library…", ExportLibrary),
+                    MenuItem::action("Import Library…", ImportLibrary),
+                    line(),
+                    MenuItem::action("Install Browser Extension…", InstallExtension),
+                    line(),
+                    MenuItem::action("Settings…", Settings),
+                    line(),
+                    MenuItem::action("Exit", Quit),
+                ],
+            ),
+            menu(
+                "Edit",
+                vec![
+                    MenuItem::action("Undo", input::Undo),
+                    MenuItem::action("Redo", input::Redo),
+                    line(),
+                    MenuItem::action("Cut", input::Cut),
+                    MenuItem::action("Copy", input::Copy),
+                    MenuItem::action("Paste", input::Paste),
+                    MenuItem::action("Paste and Match Style", input::PastePlain),
+                    MenuItem::action("Delete", input::Delete),
+                    line(),
+                    MenuItem::action("Select All", input::SelectAll),
+                ],
+            ),
+            menu(
+                "View",
+                vec![
+                    MenuItem::action("Actual Size", ActualSize),
+                    MenuItem::action("Zoom In", ZoomIn),
+                    MenuItem::action("Zoom Out", ZoomOut),
+                    line(),
+                    MenuItem::action("Toggle Full Screen", FullScreen),
+                ],
+            ),
+            menu(
+                "Window",
+                vec![
+                    MenuItem::action("Minimize", Minimize),
+                    MenuItem::action("Maximize", Zoom),
+                ],
+            ),
+            menu(
+                "Help",
+                vec![
+                    MenuItem::action("Update AI Model…", UpdateModel),
+                    MenuItem::action("Check for Updates…", CheckForUpdates),
+                    line(),
+                    MenuItem::action("About Muse", About),
+                ],
+            ),
+        ]);
+        return;
+    }
     cx.set_menus([
         menu(
             "Muse",

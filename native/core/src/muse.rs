@@ -580,6 +580,10 @@ fn sealer(setup: &Setup) -> Box<dyn Sealer> {
     if setup.packaged {
         return Box::new(crate::sync::sealer::Keychain(setup.name.clone()));
     }
+    #[cfg(windows)]
+    if setup.packaged {
+        return Box::new(crate::sync::sealer::Account);
+    }
     let _ = setup;
     Box::new(Unsealed)
 }

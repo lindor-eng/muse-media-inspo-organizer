@@ -1090,7 +1090,15 @@ impl Grid {
 
 /// File › Import Files or Folders…, and the Import button.
 pub fn choose_files(store: &Entity<Store>, cx: &mut App) {
-    let chosen = crate::platform::ask_for_files(cx);
+    import_chosen(store, crate::platform::ask_for_files(cx), cx);
+}
+
+/// Imports what's chosen, if anything is.
+pub fn import_chosen(
+    store: &Entity<Store>,
+    chosen: futures::channel::oneshot::Receiver<Vec<std::path::PathBuf>>,
+    cx: &mut App,
+) {
     let store = store.downgrade();
     cx.spawn(async move |cx| {
         if let Ok(files) = chosen.await

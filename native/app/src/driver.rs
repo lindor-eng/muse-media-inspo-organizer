@@ -186,6 +186,7 @@ fn event(channel: &str, value: serde_json::Value) -> Result<Event> {
                 filename,
             } = serde_json::from_value(value)?;
             Event::Update(Update {
+                sum: None,
                 version,
                 notes,
                 address,

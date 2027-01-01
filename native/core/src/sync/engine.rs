@@ -8,7 +8,9 @@
 //! each other's through a third.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::fs::{self, File};
+#[cfg(unix)]
+use std::fs;
+use std::fs::File;
 use std::io::Write;
 use std::net::{IpAddr, Ipv6Addr, SocketAddr, TcpListener};
 use std::ops::Deref;
@@ -35,6 +37,7 @@ use super::schema;
 use super::sealer::Sealer;
 use super::timers::{Timer, Timers};
 use crate::http::{Content, Request, Response, Server};
+use crate::{OTHER, THIS};
 use crate::{base64, db, time};
 
 /// Small, so pictures appear steadily and not many at once.
@@ -644,7 +647,7 @@ impl Inner {
         });
         if let Err(e) = self.look(st) {
             log::warn!("couldn't look for other computers: {e:#}");
-            st.error = Some(format!("Couldn't look for other Macs: {e}"));
+            st.error = Some(format!("Couldn't look for other {OTHER}s: {e}"));
         }
         st.latest = self.latest().unwrap_or_default();
         st.network = network();
@@ -1022,7 +1025,7 @@ impl Inner {
                 if e.is::<NotPaired>() {
                     pulls.status = Status::Error;
                     pulls.error = Some(format!(
-                        "{} isn't paired with this Mac any more. Pair them again.",
+                        "{} isn't paired with this {THIS} any more. Pair them again.",
                         peer.name
                     ));
                 } else if let Some(wait) = QUIET_RETRIES.get(pulls.failures) {
@@ -1615,7 +1618,7 @@ impl SyncEngine {
             )?;
             ensure!(
                 started.device == peer.device_id,
-                "A different Mac answered."
+                "A different {OTHER} answered."
             );
             let session = json!({ "session": started.session });
             {
@@ -1675,7 +1678,10 @@ impl SyncEngine {
             let reply: SealedGrant = inner.post(&peer, "finish", &session, ALLOW_WITHIN)?;
             let payload = base64::decode(&reply.payload);
             let grant: Grant = serde_json::from_slice(&crypto::open(&wrap, &reply.iv, payload)?)?;
-            ensure!(grant.device == peer.device_id, "A different Mac answered.");
+            ensure!(
+                grant.device == peer.device_id,
+                "A different {OTHER} answered."
+            );
             // Even if it was cancelled just now, as the other has it down as paired.
             let mut st = inner.lock();
             inner.join(&mut st, &grant, &peer);
@@ -1899,10 +1905,11 @@ impl Inner {
         commitment: &str,
     ) -> Response {
         if !st.config.enabled {
-            return refused(403, "Sync is off on that Mac.");
+            return refused(403, &format!("Sync is off on that {OTHER}."));
         }
         if st.incoming.is_some() || st.outgoing.is_some() {
-            let busy = "That Mac is busy pairing with another. Try again in a minute.";
+            let busy =
+                &format!("That {OTHER} is busy pairing with another. Try again in a minute.");
             return refused(409, busy);
         }
         if !crypto::is_hex(device, 32) || !crypto::is_hex(commitment, 64) {
