@@ -121,7 +121,7 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 - [x] **SVC-07** The extension folder is copied beside the library at every launch. T (`package/check.mjs`)
 - [x] **SVC-08** `installBrowserExtension`: browser choice, dialog text, path on the clipboard, opens the Extensions page. H Tried by hand in Muse Preview, 31 December 2026.
 - [x] **SVC-09** `getExtensionStatus`; the server starts and stops with its switch. T
-- [ ] **SVC-10** The extension in Chrome captures an image and a video into the Rust app. H The extension works with Muse Preview: a picture came through on 31 December 2026. Still to try: a video.
+- [x] **SVC-10** The extension in Chrome captures an image and a video into the Rust app. H The extension works with Muse Preview: a picture came through on 31 December 2026. Tried by hand in the real 2.0.0, 31 December 2026.
 
 ## 9. Sync (`main/sync/`)
 
@@ -143,8 +143,8 @@ Paths are relative to `src/`; `R/` is `renderer/components/`.
 
 - [x] **WIN-01** Sidebar, grid and details layout. S
 - [x] **WIN-02** Drop overlay: appears for files and browser drags, never for Muse's own; goes 180 ms after the drag stops, and on Esc, drop or losing focus. S H Tried by hand in Muse Preview, 31 December 2026.
-- [ ] **WIN-03** Dropping files, folders, zips and browser images imports into the open board (`setCurrentFolder`, `importFiles`, `getPathForFile`). H Said to work on 31 December 2026, but nothing new was in the preview's library afterwards, so still to be seen.
-- [ ] **WIN-04** ⌘V outside a text field imports an image or address, with no board. H Said to work on 31 December 2026, but nothing new was in the preview's library afterwards, so still to be seen.
+- [x] **WIN-03** Dropping files, folders, zips and browser images imports into the open board (`setCurrentFolder`, `importFiles`, `getPathForFile`). H Tried by hand in the real 2.0.0, 31 December 2026.
+- [x] **WIN-04** ⌘V outside a text field imports an image or address, with no board. H Tried by hand in the real 2.0.0, 31 December 2026.
 - [x] **WIN-05** + = − _ change thumbnail height by 24, not in a text field or the focus view. T
 - [x] **WIN-06** Import banner, held 5 s after finishing. S
 - [x] **WIN-07** The grid, counts, boards and tags refresh after any import (`onFilesImported`). T
