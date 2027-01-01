@@ -32,16 +32,14 @@ fn blurred(by: Pixels) -> impl IntoElement {
     canvas(
         |_, _, _| (),
         move |bounds, _, window, _| {
-            if cfg!(target_os = "macos") {
-                let by = by * (f32::from(window.rem_size()) / 16.) * window.scale_factor();
-                let asked = Hsla {
-                    h: -f32::from(by),
-                    s: 0.,
-                    l: 0.,
-                    a: 0.001,
-                };
-                window.paint_quad(fill(bounds, asked));
-            }
+            let by = by * (f32::from(window.rem_size()) / 16.) * window.scale_factor();
+            let asked = Hsla {
+                h: -f32::from(by),
+                s: 0.,
+                l: 0.,
+                a: 0.001,
+            };
+            window.paint_quad(fill(bounds, asked));
         },
     )
     .absolute()

@@ -104,14 +104,13 @@ pub fn place(cx: &mut App) -> Option<Bounds<Pixels>> {
 /// A line just outside, `width` thick. Our copy of GPUI's renderer draws one for a shadow whose blur
 /// is below zero; its bounds come out right as GPUI adds three times the blur to them.
 pub fn outline(width: f32, color: Hsla) -> BoxShadow {
-    let mac = cfg!(target_os = "macos");
     let width = px(width);
     BoxShadow {
         color,
         offset: Point::default(),
-        blur_radius: if mac { -width } else { px(0.) },
-        spread_radius: if mac { width * 5. } else { width },
-        inset: !mac,
+        blur_radius: -width,
+        spread_radius: width * 5.,
+        inset: false,
     }
 }
 
@@ -127,9 +126,8 @@ pub fn focus_ring<S: Styled>(look: S) -> S {
         inset: true,
     };
     let outside = [outline(2., srgb(0x101010)), outline(1., light)];
-    let outside = outside.into_iter().filter(|_| cfg!(target_os = "macos"));
     // A border would be drawn over the half that's inside.
-    look.shadow(outside.chain([inside]).collect())
+    look.shadow(outside.into_iter().chain([inside]).collect())
         .border_color(light)
 }
 
